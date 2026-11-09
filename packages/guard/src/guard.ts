@@ -13,6 +13,7 @@ import {
 import { findPostalAddresses } from "./addresses.js";
 import { findLabeledValues } from "./labels.js";
 import { personForms } from "./known-entities.js";
+import { identifierOrigin, Origins, REGISTRY_ORIGIN, type MarkMethod, type Origin } from "./provenance.js";
 import { findLegalFormCompanies, withoutLegalForm } from "./org-names.js";
 import { assertDetectedRemoved, entitiesFromDetections, normaliseText } from "./detected-names.js";
 import { SYSTEM_PROMPT } from "./notices.js";
@@ -175,6 +176,12 @@ export interface Mark {
   source: MarkSource;
   /** Si la persona puede desmarcarlo. Los identificadores y los clientes del registro, no. */
   removable: boolean;
+  /** Cómo se encontró (solo para enseñarlo en este equipo; nunca sale hacia la IA). */
+  method: MarkMethod;
+  /** El motivo, en español: «DNI con letra de control válida», «Tras «Trabajador:»»… */
+  reason: string;
+  label?: string;
+  confidence?: number;
 }
 
 export interface Preview {
@@ -316,6 +323,8 @@ const TAX_ID_SHAPE = /(?<![\p{L}\p{N}])(?:\d{7,8}|[XYZxyz][-.]?\d{7})(?:-?[A-Za-
 const compactId = (value: string): string => value.replace(/[\s.-]/g, "").toUpperCase();
 export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
 
+const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
+
 const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
 
 /** Cuántos marcadores de cada tipo lleva un texto. */
@@ -363,31 +372,46 @@ export const createGuard = (options: GuardOptions): Guard => {
     return prepared.pseudonymizer;
   };
 
-  const detectedIn = async (text: string): Promise<KnownEntity[]> => {
+  /** Lo que marca el detector, como valores de la petición, y su confianza para explicarlo. */
+  const detectedIn = async (text: string, origins: Origins): Promise<KnownEntity[]> => {
     if (options.detector === undefined || text === "") return [];
-    return entitiesFromDetections(text, await options.detector.detect(text), options.isProtectedName);
+    const spans = await options.detector.detect(text);
+    const entities = entitiesFromDetections(text, spans, options.isProtectedName);
+    // Cada tramo por separado, solo para saber qué confianza dio a cada valor.
+    for (const span of spans) {
+      const values = entitiesFromDetections(text, [span], options.isProtectedName).map((e) => e.value);
+      origins.add(values, { method: "detector", reason: `IA local (confianza ${Math.round(span.score * 100)} %)`, confidence: span.score, removable: true });
+    }
+    return entities;
   };
 
-  /** De dónde viene una marca: así la interfaz sabe qué se puede desmarcar. */
-  const sourceOf = (value: string, base: Pseudonymizer, manualKeys: ReadonlySet<string>, shapes: ReadonlySet<string>): MarkSource => {
-    if (findIdentifiers(value).length > 0 || shapes.has(compactId(value))) return "rule";
+  /** Cómo se encontró una marca: identificador con control, registro o lo apuntado al preparar la petición. */
+  const originOf = (value: string, base: Pseudonymizer, origins: Origins, shapes: ReadonlySet<string>): Origin => {
+    const identifier = findIdentifiers(value)[0];
+    if (identifier !== undefined) return identifierOrigin(identifier.kind);
+    if (shapes.has(compactId(value))) return SHAPE_ORIGIN;
     try {
       base.assertClean(value);
     } catch {
-      return "registry";
+      return REGISTRY_ORIGIN;
     }
-    return manualKeys.has(normaliseText(value)) ? "manual" : "detected";
+    return origins.of(value) ?? { method: "detector", reason: "Encontrado en este equipo", removable: true };
   };
 
   const prepare = async (input: Checked): Promise<{ session: PseudonymizationSession; preview: Preview }> => {
     try {
       const { text, instruction, manual, ignored } = input;
       const keep = (e: KnownEntity) => !ignored.has(e.value);
-      const detected = [...(await detectedIn(text)), ...(await detectedIn(instruction))].filter(keep);
+      const origins = new Origins();
+      const detected = [...(await detectedIn(text, origins)), ...(await detectedIn(instruction, origins))].filter(keep);
       const manualEntities: KnownEntity[] = manual
         .filter((m) => m.value.trim() !== "")
         .map((m) => ({ kind: m.kind ?? "other", value: m.value.trim(), literal: true }))
         .filter(keep);
+      origins.add(
+        manualEntities.map((m) => m.value),
+        { method: "manual", reason: "Marcado a mano", removable: true },
+      );
       // Con forma de DNI o NIE aunque la letra no cuadre: no se pueden desmarcar.
       const shapeValues = [...new Set([...taxIdShapes(text), ...taxIdShapes(instruction)])];
       const shapes = new Set(shapeValues);
@@ -395,12 +419,20 @@ export const createGuard = (options: GuardOptions): Guard => {
       const postal = [...findPostalAddresses(text), ...findPostalAddresses(instruction)]
         .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
         .filter(keep);
-      // Empresas con forma jurídica que no están en el registro: con y sin la forma, en cualquier mayúscula.
+      origins.add(
+        postal.map((p) => p.value),
+        { method: "rule", reason: "Código postal y población", removable: true },
+      );
       // Lo que va tras una etiqueta del documento («Trabajador:», «D.», «NAF:»…), en todo el texto y, si es una persona, también en sus formas sueltas.
       const labeled = [...findLabeledValues(text), ...findLabeledValues(instruction)]
         .map((l): KnownEntity => {
-          if (l.kind !== "person") return { kind: l.kind, value: l.value, literal: true };
+          const origin: Origin = { method: "label", reason: `Tras «${l.label}»`, label: l.label, removable: true };
+          if (l.kind !== "person") {
+            origins.add([l.value], origin);
+            return { kind: l.kind, value: l.value, literal: true };
+          }
           const forms = personForms(l.value);
+          origins.add([l.value, ...forms.aliases, ...forms.capitalizedAliases], origin);
           return {
             kind: "person",
             value: l.value,
@@ -410,9 +442,11 @@ export const createGuard = (options: GuardOptions): Guard => {
           };
         })
         .filter(keep);
+      // Empresas con forma jurídica que no están en el registro: con y sin la forma, en cualquier mayúscula.
       const companies = [...new Set([...findLegalFormCompanies(text), ...findLegalFormCompanies(instruction)])]
         .map((value): KnownEntity => {
           const bare = withoutLegalForm(value);
+          origins.add([value, bare], { method: "rule", reason: "Empresa con forma jurídica", removable: true });
           return { kind: "organization", value, ...(bare !== value && bare.length >= 3 ? { aliases: [bare] } : {}) };
         })
         .filter(keep);
@@ -435,12 +469,13 @@ export const createGuard = (options: GuardOptions): Guard => {
       // Y la vuelta: restaurar lo tapado tiene que dar el original, byte a byte.
       const doc = marksOf(masked, session);
       if (doc.text !== text || marksOf(maskedInstruction, session).text !== instruction) throw new Reason("round_trip");
-      const manualKeys = new Set(manualEntities.map((m) => normaliseText(m.value)));
       const counts: Record<string, number> = {};
       const marks = doc.marks.map((m, i): Mark => {
         counts[m.category] = (counts[m.category] ?? 0) + 1;
-        const source = sourceOf(m.value, base, manualKeys, shapes);
-        return { ...m, placeholder: doc.placeholders[i] ?? "", source, removable: source === "detected" || source === "manual" };
+        const origin = originOf(m.value, base, origins, shapes);
+        const source: MarkSource =
+          origin.method === "rule" ? "rule" : origin.method === "registry" ? "registry" : origin.method === "manual" ? "manual" : "detected";
+        return { ...m, placeholder: doc.placeholders[i] ?? "", source, ...origin };
       });
       return { session, preview: { masked, maskedInstruction, prompt, marks, counts } };
     } catch (error) {

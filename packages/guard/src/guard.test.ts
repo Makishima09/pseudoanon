@@ -357,3 +357,37 @@ describe("send: el único camino hacia la IA", () => {
     ]);
   });
 });
+
+describe("cómo se ha encontrado cada dato", () => {
+  const TEXT_HOW = [
+    "Trabajador: Eustaquio Imaginario Postizo",
+    "Construcciones Ficticias del Norte S.L. paga a Andrés Inventado Prueba (DNI 00000000T).",
+    "Lo comentó con Leocadio Quimera. Correo: ana@ficticias-norte.es",
+    "Proveedor habitual DE PAZ FICTICIA SL, en 41001 Sevilla Este.",
+    "Expediente Quercus.",
+  ].join("\n");
+
+  it("cada marca dice el método y el motivo: regla, registro, etiqueta, IA local (con su confianza) o marca manual", async () => {
+    const { guard } = guardWith({ detector: fakeDetector(["Leocadio Quimera"], 0.87) });
+    const preview = await guard.preview({ text: TEXT_HOW, manual: [{ value: "Quercus", kind: "other" }] });
+    const by = (value: string) => preview.marks.find((m) => m.value === value);
+    expect(by("00000000T")).toMatchObject({ method: "rule", reason: "DNI con letra de control válida", removable: false });
+    expect(by("ana@ficticias-norte.es")).toMatchObject({ method: "rule", reason: "Correo" });
+    expect(by("Construcciones Ficticias del Norte S.L.")).toMatchObject({ method: "registry", reason: "Está en el registro de clientes", removable: false });
+    expect(by("Andrés Inventado Prueba")).toMatchObject({ method: "registry" });
+    expect(by("Eustaquio Imaginario Postizo")).toMatchObject({ method: "label", reason: "Tras «Trabajador:»", label: "Trabajador:", removable: true });
+    expect(by("Leocadio Quimera")).toMatchObject({ method: "detector", reason: "IA local (confianza 87 %)", confidence: 0.87, removable: true });
+    expect(by("Quercus")).toMatchObject({ method: "manual", reason: "Marcado a mano", removable: true });
+    expect(by("DE PAZ FICTICIA SL")).toMatchObject({ method: "rule", reason: "Empresa con forma jurídica", removable: true });
+    expect(by("41001 Sevilla Este")).toMatchObject({ method: "rule", reason: "Código postal y población", removable: true });
+  });
+
+  it("lo que sale a la IA no lleva nada de eso: solo el texto tapado", async () => {
+    const { guard, sent } = guardWith({ detector: fakeDetector(["Leocadio Quimera"], 0.87) });
+    await guard.send({ ...SEND, text: TEXT_HOW }, KEY);
+    const wire = JSON.stringify(sent[0]?.params);
+    for (const meta of ["Regla", "registro de clientes", "Tras «", "IA local", "confianza", "Marcado a mano", "method", "reason"]) {
+      expect(wire, meta).not.toContain(meta);
+    }
+  });
+});

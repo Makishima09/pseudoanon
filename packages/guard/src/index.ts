@@ -25,3 +25,4 @@ export { PLACEHOLDER_INSTRUCTION, SYSTEM_PROMPT } from "./notices.js";
 // El detector que usa el servidor; el contrato, para poder cambiarlo.
 export { createRampartEdgeDetector } from "@pseudoanon/name-detector";
 export type { DetectedSpan, NameDetector } from "@pseudoanon/name-detector";
+export type { MarkMethod } from "./provenance.js";

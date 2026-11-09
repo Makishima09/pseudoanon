@@ -178,7 +178,7 @@ la «oficina virtual» y la imagen de la cajita.
     y el nombre antes de «en adelante, EL TRABAJADOR», tapado en todo el
     texto (con las formas sueltas del nombre); casos en la evaluación de
     fugas.
-  - [ ] 2. Cada dato tapado lleva cómo se encontró (regla y motivo,
+  - [x] 2. Cada dato tapado lleva cómo se encontró (regla y motivo,
     registro, etiqueta, IA local con su confianza, marca manual), del
     guardián a la interfaz; nunca sale hacia la IA.
   - [ ] 3. En la interfaz: ventana al pasar, enfocar o pulsar cada dato del
@@ -495,7 +495,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   nombres raros sin registrar. RED: `labels.test.ts` sin módulo; la nueva
   evaluación con el guardián de antes, 337 fugas (54 con el detector).
   GREEN: 0 fugas (341 marcadores; 69 con el detector), vuelta exacta, 340
-  tests. Commit HASH_PENDIENTE.
+  tests. Commit `a4db638`.
+- 09/11/2026, P9 paso 2 (cómo se encontró): cada marca de la vista previa
+  lleva `method` (regla, registro, etiqueta, IA local o manual), `reason` en
+  español («DNI con letra de control válida», «IBAN válido», «Teléfono»,
+  «Correo», «Empresa con forma jurídica», «Código postal y población», «Forma
+  de DNI o NIE», «Está en el registro de clientes», «Tras «Trabajador:»»,
+  «IA local (confianza 87 %)», «Marcado a mano»), la etiqueta y la confianza
+  del detector. Si varias cosas encontraron el mismo dato, se dice la más
+  segura (`packages/guard/src/provenance.ts`). Solo viaja a la interfaz
+  local: lo que sale hacia la IA y el registro de envíos llevan solo el
+  texto tapado (comprobado en el guardián y en la API). RED: el test de
+  `guard.test.ts` de métodos y motivos (las marcas no llevaban `method`).
+  GREEN: 343 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

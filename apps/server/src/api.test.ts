@@ -180,6 +180,21 @@ describe("vista previa y envío", () => {
     for (const m of body.marks) expect(body.text.slice(m.start, m.end)).toBe(m.value);
   });
 
+  it("la vista previa dice cómo se encontró cada dato; el registro de envíos solo guarda el texto tapado", async () => {
+    const { authed, dir } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    const text = "Trabajador: Eustaquio Imaginario Postizo\nDNI 00000000T";
+    const preview = (await authed("POST", "/api/preview", { text, instruction: "Resume." })).body as {
+      prompt: string;
+      marks: { value: string; method: string; reason: string }[];
+    };
+    expect(preview.marks).toContainEqual(expect.objectContaining({ value: "Eustaquio Imaginario Postizo", method: "label", reason: "Tras «Trabajador:»" }));
+    expect(preview.marks).toContainEqual(expect.objectContaining({ value: "00000000T", method: "rule" }));
+    await authed("POST", "/api/send", { text, instruction: "Resume.", expectedPrompt: preview.prompt });
+    const log = readFileSync(join(dir, "send-log.jsonl"), "utf8");
+    expect(log).not.toMatch(/Tras «|method|reason|Eustaquio/);
+  });
+
   it("sin clave, el envío no sale y lo dice en español", async () => {
     const { authed, sent } = await setup();
     const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: "x" });
