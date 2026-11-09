@@ -13,6 +13,7 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
   const [accessCode, setAccessCode] = useState("");
   const [message, setMessage] = useState<{ tone: "success" | "error" | "warning"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [generated, setGenerated] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -32,8 +33,9 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
     setBusy(true);
     setMessage(null);
     try {
-      const next = await api.request<PublicSettings>("PUT", "/api/settings", patch);
+      const next = await api.request<PublicSettings & { generatedAccessCode?: string }>("PUT", "/api/settings", patch);
       setSettings(next);
+      setGenerated(next.generatedAccessCode ?? null);
       setApiKey("");
       setAccessCode("");
       setMessage(
@@ -141,11 +143,31 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
               autoComplete="new-password"
               value={accessCode}
               onChange={(e) => setAccessCode(e.target.value)}
-              minLength={6}
+              minLength={10}
               required={!settings.hasAccessCode}
             />
-            <span className="small muted">Al menos 6 caracteres. Desde este mismo equipo no se pide.</span>
+            <span className="small muted">
+              Al menos 10 caracteres. Desde este mismo equipo no se pide. Al cambiarlo, todos los equipos tienen que volver a
+              entrar.
+            </span>
           </label>
+        )}
+        {networkMode === "lan" && (
+          <div className="row">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void save({ networkMode: "lan", generateAccessCode: true }, "Código nuevo generado.")}
+            >
+              Generar un código seguro
+            </button>
+          </div>
+        )}
+        {generated !== null && (
+          <Notice tone="warning" title="Apunta este código: no se vuelve a enseñar">
+            <p className="code">{generated}</p>
+          </Notice>
         )}
         <button type="submit" className="button button--primary" disabled={busy}>
           Guardar

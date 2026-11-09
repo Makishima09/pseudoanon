@@ -42,8 +42,9 @@ Con el túnel abierto, en el portátil: **http://127.0.0.1:4317/** → Ajustes:
 
 1. La clave de Anthropic y, si hace falta, el modelo.
 2. Red → «Los equipos de la red de la oficina, con código de acceso» y un
-   código de al menos 6 caracteres. Guárdalo en lugar seguro y dáselo a la
-   oficina.
+   código: mejor «Generar un código seguro» (16 caracteres); si lo escribes
+   tú, al menos 10. Guárdalo en lugar seguro y dáselo a la oficina. Si lo
+   cambias, todos los equipos tienen que volver a entrar.
 3. Clientes → importar el CSV del programa de la asesoría.
 
 Después, reinicia pseudoanon en la cajita: ya escucha en la red. La consola

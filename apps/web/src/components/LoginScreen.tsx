@@ -35,12 +35,12 @@ export const LoginScreen = ({ onDone }: { onDone: () => void }) => {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
-            minLength={6}
+            minLength={10}
             autoFocus
           />
         </label>
         {error !== null && <Notice tone="error">{error}</Notice>}
-        <button type="submit" className="button button--primary" disabled={busy || code.length < 6}>
+        <button type="submit" className="button button--primary" disabled={busy || code.length < 10}>
           {busy ? "Comprobando…" : "Entrar"}
         </button>
       </form>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAttemptLimiter, createSessions, hashAccessCode, isAllowedRequest, verifyAccessCode } from "./auth.js";
+import { createCodeLimiter, createSessions, generateAccessCode, hashAccessCode, isAllowedRequest, verifyAccessCode } from "./auth.js";
 
 describe("código de acceso", () => {
   it("se guarda con sal y se comprueba sin guardar el código", async () => {
@@ -28,14 +28,91 @@ describe("sesiones", () => {
 });
 
 describe("intentos del código", () => {
-  it("bloquea tras demasiados fallos desde la misma dirección", () => {
+  const limiter = (now: () => number, overrides = {}) =>
+    createCodeLimiter({ perIp: { max: 3, windowMs: 1000 }, global: { max: 10, windowMs: 60_000 }, baseLockMs: 1000, maxLockMs: 8000, maxEntries: 50, now, ...overrides });
+
+  it("bloquea una dirección tras demasiados fallos, y no a las demás", () => {
     let now = 0;
-    const limiter = createAttemptLimiter({ max: 3, windowMs: 1000, now: () => now });
-    for (let i = 0; i < 3; i++) expect(limiter.allow("10.0.0.2")).toBe(true);
-    expect(limiter.allow("10.0.0.2")).toBe(false);
-    expect(limiter.allow("10.0.0.3")).toBe(true);
+    const l = limiter(() => now);
+    for (let i = 0; i < 3; i++) {
+      expect(l.check("10.0.0.2")).toBe(0);
+      l.fail("10.0.0.2");
+    }
+    expect(l.check("10.0.0.2")).toBeGreaterThan(0);
+    expect(l.check("10.0.0.3")).toBe(0);
     now = 1001;
-    expect(limiter.allow("10.0.0.2")).toBe(true);
+    expect(l.check("10.0.0.2")).toBe(0);
+  });
+
+  it("muchas direcciones distintas no esquivan el límite: hay uno global, con bloqueo que crece", () => {
+    let now = 0;
+    const l = limiter(() => now);
+    // 50 direcciones, dos fallos cada una: ninguna llega a su límite, pero el global sí.
+    let allowed = 0;
+    for (let ip = 0; ip < 50; ip++) {
+      for (let k = 0; k < 2; k++) {
+        if (l.check(`10.0.1.${ip}`) === 0) {
+          allowed++;
+          l.fail(`10.0.1.${ip}`);
+        }
+      }
+    }
+    expect(allowed).toBe(10);
+    const first = l.check("10.0.9.9");
+    expect(first).toBe(1000);
+    // Al acabar el bloqueo, otros 10 fallos bloquean el doble de tiempo.
+    now += first;
+    for (let i = 0; i < 10; i++) {
+      expect(l.check(`10.0.2.${i}`)).toBe(0);
+      l.fail(`10.0.2.${i}`);
+    }
+    expect(l.check("10.0.9.9")).toBe(2000);
+    now += 2000;
+    for (let i = 0; i < 10; i++) l.fail(`10.0.3.${i}`);
+    now += 0;
+    expect(l.check("10.0.9.9")).toBe(4000);
+    // Con tope.
+    for (let round = 0; round < 5; round++) {
+      now += l.check("10.0.9.9");
+      for (let i = 0; i < 10; i++) l.fail(`10.0.4.${i}`);
+    }
+    expect(l.check("10.0.9.9")).toBe(8000);
+  });
+
+  it("un acierto vuelve a empezar la cuenta de esa dirección y del bloqueo", () => {
+    let now = 0;
+    const l = limiter(() => now);
+    for (let i = 0; i < 10; i++) l.fail(`10.0.5.${i}`);
+    now += l.check("x");
+    for (let i = 0; i < 10; i++) l.fail(`10.0.6.${i}`);
+    now += l.check("x");
+    l.succeed("10.0.7.1");
+    for (let i = 0; i < 10; i++) l.fail(`10.0.8.${i}`);
+    expect(l.check("x")).toBe(1000);
+  });
+
+  it("no guarda más direcciones de las que caben", () => {
+    const l = limiter(() => 0, { global: { max: 1_000_000, windowMs: 60_000 } });
+    for (let i = 0; i < 500; i++) l.fail(`10.1.${Math.floor(i / 250)}.${i % 250}`);
+    expect(l.size()).toBeLessThanOrEqual(50);
+  });
+});
+
+describe("generateAccessCode", () => {
+  it("da un código largo, legible y distinto cada vez", () => {
+    const a = generateAccessCode();
+    expect(a).toMatch(/^[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}$/);
+    expect(a).not.toMatch(/[01OI]/);
+    expect(generateAccessCode()).not.toBe(a);
+  });
+});
+
+describe("sesiones: cerrar todas", () => {
+  it("clear invalida los tokens ya dados", () => {
+    const sessions = createSessions();
+    const token = sessions.issue();
+    sessions.clear();
+    expect(sessions.valid(token)).toBe(false);
   });
 });
 

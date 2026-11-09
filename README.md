@@ -81,7 +81,8 @@ Dicho claro, para venderlo bien:
 - **La clave de Anthropic** se guarda en `data/settings.json`, en claro, solo
   legible por el usuario del sistema (donde el sistema lo permite).
 - **Sin cuentas de usuario.** En modo red hay un único código de acceso para
-  toda la oficina.
+  toda la oficina. Quien falle el código muchas veces a propósito puede
+  dejar a los demás sin entrar un rato (desde la propia cajita no se pide).
 
 ## Arrancar
 
@@ -133,7 +134,9 @@ Monorepo `pnpm` con TypeScript estricto y Node 22:
 aplica al reiniciar. Cada llamada a la API lleva un token de sesión; se
 comprueban el `Host` y el `Origin` (contra el DNS rebinding y otras webs), hay
 límite de tamaño (2 MB por petición, 10 MB por documento), límite de intentos
-del código y cabeceras de seguridad (CSP sin nada de fuera). La petición a
+del código (por equipo y para toda la oficina, con bloqueo que se duplica;
+un código de al menos 10 caracteres o generado; cambiarlo cierra todas las
+sesiones) y cabeceras de seguridad (CSP sin nada de fuera). La petición a
 Anthropic la escribe entera el guardián, con una dirección fija, y solo deja
 pasar `signal`, `maxRetries` y `timeout` como opciones.
 

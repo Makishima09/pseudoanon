@@ -114,6 +114,38 @@ describe("sesión y origen", () => {
     expect((await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, remote)).status).toBe(429);
   });
 
+  it("en modo red, muchas direcciones distintas no pueden probar códigos sin fin", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const statuses: number[] = [];
+    for (let ip = 0; ip < 50; ip++) {
+      for (let k = 0; k < 2; k++) statuses.push((await call("POST", "/api/session", { accessCode: `mal-${ip}-${k}` }, {}, `10.9.0.${ip}`)).status);
+    }
+    expect(statuses.filter((s) => s === 401).length).toBeLessThanOrEqual(20);
+    expect(statuses.at(-1)).toBe(429);
+    // Bloqueado para todos, también con el código bueno, hasta que pase el tiempo.
+    expect((await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, "10.9.1.1")).status).toBe(429);
+  });
+
+  it("cambiar el código cierra todas las sesiones abiertas", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const remote = (await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, "192.168.1.40")).body as { token: string };
+    expect((await call("GET", "/api/settings", undefined, { "x-session-token": remote.token }, "192.168.1.40")).status).toBe(200);
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-2" });
+    expect((await call("GET", "/api/settings", undefined, { "x-session-token": remote.token }, "192.168.1.40")).status).toBe(401);
+  });
+
+  it("puede generar un código fuerte y lo enseña una sola vez", async () => {
+    const { authed, store } = await setup();
+    const res = await authed("PUT", "/api/settings", { generateAccessCode: true });
+    expect(res.status).toBe(200);
+    const code = (res.body as { generatedAccessCode: string }).generatedAccessCode;
+    expect(code).toMatch(/^[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}$/);
+    expect(store.settings().accessCode).not.toBeNull();
+    expect(JSON.stringify((await authed("GET", "/api/settings")).body)).not.toContain(code);
+  });
+
   it("el estado público no lleva secretos", async () => {
     const { call, authed } = await setup();
     await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
@@ -201,10 +233,10 @@ describe("ajustes", () => {
     expect(res.body).toMatchObject({ hasApiKey: true, apiKeyHint: "1234", networkMode: "local", hasAccessCode: false });
   });
 
-  it("el modo red pide un código de al menos 6 caracteres", async () => {
+  it("el modo red pide un código de al menos 10 caracteres", async () => {
     const { authed } = await setup();
     expect((await authed("PUT", "/api/settings", { networkMode: "lan" })).status).toBe(400);
-    expect((await authed("PUT", "/api/settings", { networkMode: "lan", accessCode: "123" })).status).toBe(400);
+    expect((await authed("PUT", "/api/settings", { networkMode: "lan", accessCode: "123456789" })).status).toBe(400);
     const ok = await authed("PUT", "/api/settings", { networkMode: "lan", accessCode: "codigo-ficticio-1" });
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ networkMode: "lan", hasAccessCode: true, restartRequired: true });

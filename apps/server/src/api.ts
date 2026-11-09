@@ -1,12 +1,13 @@
 import { GuardError, type Guard } from "@pseudoanon/guard";
 import {
-  createAttemptLimiter,
+  createCodeLimiter,
   createSessions,
+  generateAccessCode,
   hashAccessCode,
   isAllowedRequest,
   isLoopback,
   verifyAccessCode,
-  type AttemptLimiter,
+  type CodeLimiter,
   type Sessions,
 } from "./auth.js";
 import { clientsFromCsv, CsvError } from "./csv.js";
@@ -47,12 +48,12 @@ export interface ApiOptions {
   network: { mode: NetworkMode; allowedHosts: ReadonlySet<string> | (() => ReadonlySet<string>) };
   extract?: (fileName: string, bytes: Buffer) => Promise<{ kind: DocumentKind; text: string }>;
   sessions?: Sessions;
-  limiter?: AttemptLimiter;
+  limiter?: CodeLimiter;
 }
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
 const API_KEY = /^[\x21-\x7e]{1,300}$/;
-const MIN_ACCESS_CODE = 6;
+const MIN_ACCESS_CODE = 10;
 
 const ok = (body: unknown, status = 200): ApiResponse => ({ status, body });
 const fail = (status: number, code: string, message: string): ApiResponse => ({ status, body: { error: { code, message } } });
@@ -121,7 +122,7 @@ const publicSettings = (s: Settings) => ({
   hasAccessCode: s.accessCode !== null,
 });
 
-const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode"]);
+const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode", "generateAccessCode"]);
 
 const EXTRACT_MESSAGES: Readonly<Record<ExtractError["code"], [number, string]>> = {
   too_large: [413, "El documento es demasiado grande (máximo 10 MB)."],
@@ -133,7 +134,7 @@ const EXTRACT_MESSAGES: Readonly<Record<ExtractError["code"], [number, string]>>
 export const createApi = (options: ApiOptions): Api => {
   const { store, guard } = options;
   const sessions = options.sessions ?? createSessions();
-  const limiter = options.limiter ?? createAttemptLimiter();
+  const limiter = options.limiter ?? createCodeLimiter();
   const extract = options.extract ?? defaultExtract;
   const allowedHosts = (): ReadonlySet<string> =>
     typeof options.network.allowedHosts === "function" ? options.network.allowedHosts() : options.network.allowedHosts;
@@ -142,10 +143,17 @@ export const createApi = (options: ApiOptions): Api => {
 
   const session = async (req: ApiRequest): Promise<ApiResponse> => {
     if (!needsCode(req)) return ok({ token: sessions.issue() });
-    if (!limiter.allow(req.remoteAddress)) return fail(429, "too_many_attempts", "Demasiados intentos. Espera un minuto.");
+    const wait = limiter.check(req.remoteAddress);
+    if (wait > 0) {
+      const minutes = Math.max(1, Math.ceil(wait / 60_000));
+      return fail(429, "too_many_attempts", `Demasiados intentos fallidos. Espera ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.`);
+    }
     const { accessCode } = parseJson(req.body);
-    if (!(await verifyAccessCode(accessCode, store.settings().accessCode)))
+    if (!(await verifyAccessCode(accessCode, store.settings().accessCode))) {
+      limiter.fail(req.remoteAddress);
       return fail(401, "access_code_required", "El código de acceso no es correcto.");
+    }
+    limiter.succeed(req.remoteAddress);
     return ok({ token: sessions.issue() });
   };
 
@@ -195,10 +203,16 @@ export const createApi = (options: ApiOptions): Api => {
       if (typeof model !== "string" || !MODEL_ID.test(model.trim())) throw new BadRequest("El nombre del modelo no es válido.");
       patch.model = model.trim();
     }
-    if ("accessCode" in body) {
+    let generatedAccessCode: string | undefined;
+    if (body["generateAccessCode"] === true) {
+      generatedAccessCode = generateAccessCode();
+      patch.accessCode = await hashAccessCode(generatedAccessCode);
+    } else if ("generateAccessCode" in body) {
+      throw new BadRequest("generateAccessCode solo admite true.");
+    } else if ("accessCode" in body) {
       const code = body["accessCode"];
       if (typeof code !== "string" || code.length < MIN_ACCESS_CODE || code.length > 200)
-        throw new BadRequest(`El código de acceso necesita al menos ${MIN_ACCESS_CODE} caracteres.`);
+        throw new BadRequest(`El código de acceso necesita al menos ${MIN_ACCESS_CODE} caracteres (o genera uno).`);
       patch.accessCode = await hashAccessCode(code);
     }
     const current = store.settings();
@@ -210,7 +224,13 @@ export const createApi = (options: ApiOptions): Api => {
       patch.networkMode = mode;
     }
     const next = await store.updateSettings(patch);
-    return ok({ ...publicSettings(next), restartRequired: next.networkMode !== options.network.mode });
+    // Con otro código, nadie sigue dentro con el viejo. Desde la propia cajita, la interfaz pide otra sesión sola.
+    if (patch.accessCode !== undefined) sessions.clear();
+    return ok({
+      ...publicSettings(next),
+      restartRequired: next.networkMode !== options.network.mode,
+      ...(generatedAccessCode === undefined ? {} : { generatedAccessCode }),
+    });
   };
 
   const importClients = async (req: ApiRequest): Promise<ApiResponse> => {

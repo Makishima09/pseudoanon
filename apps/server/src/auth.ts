@@ -36,6 +36,8 @@ export const verifyAccessCode = async (code: unknown, stored: StoredAccessCode |
 export interface Sessions {
   issue(): string;
   valid(token: string | undefined): boolean;
+  /** Cierra todas las sesiones: al cambiar el código, nadie sigue dentro con el viejo. */
+  clear(): void;
 }
 
 const MAX_SESSIONS = 200;
@@ -63,31 +65,101 @@ export const createSessions = (options: { ttlMs?: number; now?: () => number } =
       }
       return true;
     },
+    clear() {
+      tokens.clear();
+    },
   };
 };
 
-export interface AttemptLimiter {
-  /** Si esa dirección puede intentarlo otra vez. Cuenta el intento. */
-  allow(address: string): boolean;
+/*
+ * Los intentos del código de acceso. Dos límites a la vez: uno por dirección
+ * y otro para toda la oficina, porque en una red local es fácil cambiar de
+ * dirección (50 direcciones a 10 intentos por minuto serían 500 por minuto).
+ * Al pasar el global, nadie puede probar durante un tiempo que se duplica en
+ * cada bloqueo seguido, con tope. Un acierto vuelve a empezar la cuenta.
+ *
+ * El precio: quien falle a propósito muchas veces bloquea también a los
+ * demás (no desde la propia cajita, que no pide código).
+ */
+
+export interface CodeLimiter {
+  /** 0 si esa dirección puede intentarlo; si no, cuántos milisegundos faltan. */
+  check(address: string): number;
+  fail(address: string): void;
+  succeed(address: string): void;
+  /** Cuántas direcciones se recuerdan (acotado). */
+  size(): number;
 }
 
-export const createAttemptLimiter = (options: { max?: number; windowMs?: number; now?: () => number } = {}): AttemptLimiter => {
-  const max = options.max ?? 10;
-  const windowMs = options.windowMs ?? 60_000;
+export interface CodeLimiterOptions {
+  perIp?: { max: number; windowMs: number };
+  global?: { max: number; windowMs: number };
+  baseLockMs?: number;
+  maxLockMs?: number;
+  maxEntries?: number;
+  now?: () => number;
+}
+
+export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter => {
+  const perIp = options.perIp ?? { max: 5, windowMs: 60_000 };
+  const global = options.global ?? { max: 20, windowMs: 10 * 60_000 };
+  const baseLockMs = options.baseLockMs ?? 60_000;
+  const maxLockMs = options.maxLockMs ?? 60 * 60_000;
+  const maxEntries = options.maxEntries ?? 1000;
   const now = options.now ?? Date.now;
-  const attempts = new Map<string, { count: number; resetAt: number }>();
+
+  const byAddress = new Map<string, { count: number; resetAt: number }>();
+  let failures: number[] = [];
+  let lockedUntil = 0;
+  let lockouts = 0;
+
+  const prune = (t: number) => {
+    for (const [address, entry] of byAddress) if (entry.resetAt <= t) byAddress.delete(address);
+    // Si sigue lleno, salen los más viejos: el mapa nunca crece sin fin.
+    while (byAddress.size >= maxEntries) byAddress.delete(byAddress.keys().next().value as string);
+  };
+
   return {
-    allow(address) {
+    check(address) {
       const t = now();
-      const entry = attempts.get(address);
+      if (lockedUntil > t) return lockedUntil - t;
+      const entry = byAddress.get(address);
+      if (entry !== undefined && entry.resetAt > t && entry.count >= perIp.max) return entry.resetAt - t;
+      return 0;
+    },
+    fail(address) {
+      const t = now();
+      let entry = byAddress.get(address);
       if (entry === undefined || entry.resetAt <= t) {
-        attempts.set(address, { count: 1, resetAt: t + windowMs });
-        return true;
+        if (entry === undefined && byAddress.size >= maxEntries) prune(t);
+        entry = { count: 0, resetAt: t + perIp.windowMs };
+        byAddress.set(address, entry);
       }
       entry.count++;
-      return entry.count <= max;
+      failures = failures.filter((at) => at > t - global.windowMs);
+      failures.push(t);
+      if (failures.length >= global.max) {
+        lockedUntil = t + Math.min(baseLockMs * 2 ** lockouts, maxLockMs);
+        lockouts++;
+        failures = [];
+      }
     },
+    succeed(address) {
+      byAddress.delete(address);
+      failures = [];
+      lockouts = 0;
+    },
+    size: () => byAddress.size,
   };
+};
+
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Un código de 16 caracteres sin los que se confunden (0/O, 1/I): unos 80 bits. */
+export const generateAccessCode = (): string => {
+  const bytes = randomBytes(16);
+  const chars = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return chars.match(/.{4}/g)?.join("-") ?? chars;
 };
 
 type Headers = Readonly<Record<string, string | undefined>>;

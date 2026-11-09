@@ -458,3 +458,4 @@ details[open] summary { margin-bottom: 8px; }
 /* En las tarjetas, los botones sueltos no ocupan todo el ancho. */
 .card > .button { justify-self: start; }
 .table td .button { min-height: 32px; padding: 4px 8px; }
+.code { font-family: var(--mono); font-size: 1.15rem; font-weight: 700; letter-spacing: 0.06em; user-select: all; }

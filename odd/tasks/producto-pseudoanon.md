@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP hecho (09/11/2026), pendiente de revisión y push. Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP hecho; ronda de correcciones de la verificación (P6) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -115,6 +115,28 @@ la «oficina virtual» y la imagen de la cajita.
   - README de venta y técnico, con los límites dichos claramente;
   - una evaluación de fugas con datos ficticios.
 
+- [ ] P6. Correcciones de la verificación independiente (una ronda, un
+  commit por punto):
+  - [x] W1. Código de acceso: límite global de fallos con bloqueo
+    exponencial además del de cada IP, mapa de intentos acotado, código de
+    al menos 10 caracteres (o generado), y cambiar el código cierra todas
+    las sesiones.
+  - [ ] W2. Modo red cifrado: HTTPS con certificado propio generado en
+    `data/` y su huella en Ajustes (o, si no es proporcionado, HTTP
+    documentado).
+  - [ ] W3. Extracción acotada: tamaño descomprimido de docx y pdf, texto
+    de más de 200.000 caracteres rechazado, extracciones simultáneas
+    limitadas.
+  - [ ] W4. Clientes nombrados en parte: nombre de pila, cada apellido (con
+    mayúscula, sin partículas) y el orden «APELLIDOS, NOMBRE»; casos en la
+    evaluación de fugas.
+  - [ ] W5. Registro de envíos: se apunta antes de llamar a la IA (si no se
+    puede, no sale) y se completa con el resultado; `restore_failed`
+    también.
+  - [ ] S. Sugerencias: DNI/NIE con letra equivocada también se tapan;
+    `/api/status` sin token no dice si hay clave ni el modelo; el envío exige
+    `expectedPrompt`.
+
 ## Criterios de aceptación
 
 - `pnpm start` abre la aplicación en el navegador del propio equipo, sin
@@ -212,6 +234,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   `PSEUDOANON_NO_OPEN=1` en otro puerto (página y API responden) y parado;
   la apertura del navegador no se ha probado para no dejar ventanas.
   Commit `dcc2fdf`.
+- 09/11/2026, P6 W1: límite de fallos del código por dirección (5 por
+  minuto) y global (20 en 10 minutos) con bloqueo de 1 minuto que se duplica
+  hasta 1 hora; mapa acotado a 1.000 direcciones; código de al menos 10
+  caracteres o generado (16, unos 80 bits, se enseña una vez); cambiarlo
+  cierra todas las sesiones. RED: 6 tests de `auth.test.ts`
+  (`createCodeLimiter is not a function`, `sessions.clear is not a
+  function`…) y 4 de `api.test.ts` (100 intentos desde 50 direcciones no se
+  bloqueaban, la sesión seguía tras cambiar el código, no había código
+  generado, se aceptaban 9 caracteres). GREEN: 262 tests. Límite: quien falle
+  a propósito puede bloquear a los demás un rato; un código de 6 caracteres
+  ya guardado sigue valiendo hasta que se cambie.
 
 ## Siguiente paso
 
