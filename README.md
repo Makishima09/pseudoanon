@@ -205,6 +205,24 @@ recibe. Resultado:
 Un control del propio evaluador comprueba que sí ve las fugas: sin registro,
 los nombres de los clientes salen y los cuenta.
 
+Además, 80 facturas en inglés con datos españoles (el caso que probó el
+propietario): teléfonos internacionales con espacios finos o duros, puntos,
+guiones o paréntesis; rayas raras; una dirección con código postal y
+población de varias palabras; empresas con forma jurídica que no están en el
+registro y su nombre sin la forma más abajo; y empresas sin forma jurídica,
+la mitad guardadas en el registro.
+
+| Facturas | Sin detector (80) | Con detector (20) |
+|---|---:|---:|
+| Marcadores | 537 | 137 |
+| Identificadores válidos en lo que sale | 0 | 0 |
+| Teléfonos, direcciones, empresas o guardados en lo que sale | 0 | 0 |
+| Vueltas que no son exactas | 0 | 0 |
+| Empresas sin forma jurídica y sin registrar que salen (límite conocido) | 23 | 5 |
+
+Antes de estos cambios, la misma evaluación dejaba salir 182 de esos datos
+(41 con el detector).
+
 ## Licencias de terceros
 
 - Parte del código de `packages/pseudonymizer` y `packages/name-detector` está

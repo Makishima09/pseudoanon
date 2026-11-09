@@ -177,3 +177,122 @@ describe("evaluación de fugas (datos ficticios)", () => {
     expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, leakedClients: 0, roundTripFailures: 0, amountsKept: 20 });
   }, 120_000);
 });
+
+/*
+ * Facturas en inglés con datos españoles, como la que probó el propietario
+ * (P7). Lo que dejó salir aquella factura, con datos ficticios:
+ *
+ * - teléfonos internacionales con espacios finos, duros o de cifra, puntos,
+ *   guiones o paréntesis, y rayas raras por medio del texto;
+ * - una dirección con código postal y una población de varias palabras;
+ * - empresas con forma jurídica que no están en el registro, y su nombre sin
+ *   la forma más abajo, en otras mayúsculas;
+ * - empresas sin forma jurídica: la mitad guardadas en el registro (el botón
+ *   «Guardar en el registro»), que tienen que taparse; la otra mitad no, y se
+ *   cuentan aparte como límite conocido (no se adivinan).
+ */
+const NBSP = String.fromCharCode(0x00a0);
+const THIN = String.fromCharCode(0x2009);
+const NARROW = String.fromCharCode(0x202f);
+const FIGURE = String.fromCharCode(0x2007);
+const EN_DASH = String.fromCharCode(0x2013);
+const NB_HYPHEN = String.fromCharCode(0x2011);
+
+const CITIES = ["San Ficticio del Monte", "Villaquimera de Abajo", "Puerto Imaginario", "Santa Inventada", "Los Supuestos"];
+const CAPS_NAMES = ["DE PAZ FICTICIA", "LOS ROBLES INVENTADOS", "QUIMERA DEL NORTE", "FICTICIA Y ASOCIADOS"];
+const CAPS_FORMS = ["SL", "SLU", "SA", "S.L.", "SLL"];
+const TITLE_NAMES = ["Desguaces de Paz Ficticia", "Talleres Imaginarios", "Ficticia Widgets", "Quimera Bau"];
+const TITLE_FORMS = [", S.L.", " S.A.U.", " Ltd", " Inc.", " GmbH", " LLC", " S.Coop.", " C.B."];
+const NO_FORM = ["MB Ficticia Solutions", "CRM Desguaces Quimera", "TQ Imaginaria Consulting", "RX Supuesta Logistics"];
+/** Otras, que nadie guarda: el límite conocido. */
+const NO_FORM_UNSAVED = ["ZX Inventada Partners", "KL Quimera Studio"];
+
+const digitsOf = (n: number) => Array.from({ length: n }, () => String(int(10))).join("");
+const intlPhone = (): string =>
+  pick([
+    () => `+1${THIN}${digitsOf(3)}${NARROW}${digitsOf(3)}${NBSP}${digitsOf(4)}`,
+    () => `+44 (0)20 ${digitsOf(4)}${FIGURE}${digitsOf(4)}`,
+    () => `+49.30.${digitsOf(4)}.${digitsOf(4)}`,
+    () => `+33 1 ${digitsOf(2)} ${digitsOf(2)} ${digitsOf(2)} ${digitsOf(2)}`,
+    () => `+353-1-${digitsOf(3)}-${digitsOf(4)}`,
+  ])();
+const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_m, sp: string, c: string) => sp + c.toUpperCase());
+
+type Invoice = Doc & { limitSecrets: string[]; saved?: ClientRecord };
+
+const makeInvoice = (i: number, client: Person): Invoice => {
+  const caps = i % 2 === 0;
+  const name = caps ? pick(CAPS_NAMES) : pick(TITLE_NAMES);
+  const company = `${name}${caps ? ` ${pick(CAPS_FORMS)}` : pick(TITLE_FORMS)}`;
+  // El nombre sin la forma, más abajo y en otras mayúsculas.
+  const bare = caps ? titleCase(name) : name.toUpperCase();
+  const zip = String(10000 + int(42000)).padStart(5, "0");
+  const city = pick(CITIES);
+  const phone = intlPhone();
+  const saved = i % 4 < 2;
+  const noForm = saved ? pick(NO_FORM) : pick(NO_FORM_UNSAVED);
+  const text = [
+    "INVOICE",
+    `Invoice number RYTFICT${NB_HYPHEN}${digitsOf(4)}`,
+    `Bill to: ${company}`,
+    `Attn: ${client.spoken[0]} (DNI ${client.record.taxId})`,
+    `Calle Inventada ${1 + int(90)}`,
+    `${zip} ${city}`,
+    `Phone: ${phone}`,
+    `Period: Oct 4${EN_DASH}Nov 4, 2026`,
+    `Supplier: ${noForm}`,
+    `Thank you for choosing ${bare}.`,
+    "Total: 1.250,00 €",
+  ].join("\n");
+  return {
+    text,
+    secrets: [company, name, bare, client.spoken[0] ?? "", client.record.taxId ?? "", `${zip} ${city}`, city, phone, ...(saved ? [noForm] : [])].filter((s) => s !== ""),
+    limitSecrets: saved ? [] : [noForm],
+    ...(saved ? { saved: { name: noForm, kind: "organization" } } : {}),
+  };
+};
+
+const evaluateInvoices = async (invoices: Invoice[], clients: Person[], detector?: NameDetector) => {
+  const records = [...clients.map((c) => c.record), ...invoices.flatMap((d) => (d.saved ? [d.saved] : []))];
+  const known = entitiesFromClients(records);
+  const guard = createGuard({ knownEntities: () => known, createClient: echo, ...(detector ? { detector } : {}) });
+  let identifiers = 0;
+  let leakedSecrets = 0;
+  let knownLimitLeaks = 0;
+  let roundTripFailures = 0;
+  let placeholders = 0;
+  let amountsKept = 0;
+  for (const doc of invoices) {
+    const result = await guard.send({ text: doc.text, instruction: INSTRUCTION, model: "modelo-ficticio" }, { apiKey: "clave-ficticia" });
+    const out = result.prompt;
+    identifiers += findIdentifiers(out).length;
+    const outPlain = plain(out);
+    const outCompact = compact(out);
+    const leaks = (s: string) => containsWords(outPlain, s) || (compact(s).length >= 6 && outCompact.includes(compact(s)));
+    leakedSecrets += doc.secrets.filter(leaks).length;
+    knownLimitLeaks += doc.limitSecrets.filter(leaks).length;
+    if (result.answer !== composePrompt(INSTRUCTION, doc.text)) roundTripFailures++;
+    placeholders += out.match(/\{\{[A-Z_]+_\d+\}\}/g)?.length ?? 0;
+    if (out.includes("1.250,00 €")) amountsKept++;
+  }
+  return { documents: invoices.length, identifiers, leakedSecrets, roundTripFailures, placeholders, amountsKept, knownLimitLeaks };
+};
+
+describe("evaluación de fugas: facturas en inglés con datos españoles (P7)", () => {
+  const clients = makeClients(20);
+  const invoices = Array.from({ length: 80 }, (_, i) => makeInvoice(i, clients[i % clients.length] as Person));
+
+  it("80 facturas: cero fugas de teléfonos, direcciones, empresas con forma jurídica y lo guardado en el registro", async () => {
+    const r = await evaluateInvoices(invoices, clients);
+    console.log("Evaluación de fugas (facturas, sin detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, roundTripFailures: 0, amountsKept: invoices.length });
+    // Límite conocido: las empresas sin forma jurídica que no están en el registro salen (no se adivinan).
+    expect(r.knownLimitLeaks).toBeGreaterThan(0);
+  });
+
+  it("con el detector de nombres de verdad (20 facturas): igual", async () => {
+    const r = await evaluateInvoices(invoices.slice(0, 20), clients, createRampartEdgeDetector());
+    console.log("Evaluación de fugas (facturas, con detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, roundTripFailures: 0, amountsKept: 20 });
+  }, 120_000);
+});

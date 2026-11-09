@@ -148,7 +148,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 3. Empresas con forma jurídica (S.L., SL, S.A., Ltd, GmbH…) que no
     están en el registro, también sin la forma jurídica; sin adivinar las
     que no la llevan.
-  - [ ] 4. Los casos anteriores, con datos ficticios, en la evaluación de
+  - [x] 4. Los casos anteriores, con datos ficticios, en la evaluación de
     fugas.
   - [x] 5. «Guardar en el registro» junto a «Tapar también».
 
@@ -372,7 +372,20 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   (puerto 4398, parado después) sobre una factura ficticia con caracteres
   raros: sin cajas en el original; teléfono, empresa con SL y dirección
   tapados; «Guardar en el registro» tapa «MB Ficticia Solutions» y aparece
-  en Clientes; sin errores en la consola. Commit HASH_PENDIENTE.
+  en Clientes; sin errores en la consola. Commit `1ddb3aa`.
+- 09/11/2026, P7 punto 4: la evaluación de fugas añade 80 facturas en
+  inglés con datos españoles y ficticios: teléfonos internacionales con
+  espacios finos, duros o de cifra, puntos, guiones o paréntesis; rayas y
+  guiones raros; dirección con código postal y población de varias palabras;
+  empresas con forma jurídica fuera del registro (en mayúsculas y en
+  minúsculas) con su nombre sin la forma más abajo en otras mayúsculas; y
+  empresas sin forma jurídica, la mitad guardadas en el registro. RED: con el
+  código de antes de P7 (`f03bffd`), 182 datos a la vista (41 con el
+  detector). GREEN: 0 fugas (537 marcadores en 80 facturas; 137 en 20 con el
+  detector) y vuelta exacta; las empresas sin forma jurídica y sin registrar
+  salen (23 y 5) y se cuentan aparte como límite conocido. Las evaluaciones
+  anteriores siguen en 0 (5.168 y 512 marcadores). 313 tests. Commit
+  HASH_PENDIENTE.
 
 ## Siguiente paso
 
