@@ -13,6 +13,8 @@ export interface Mark {
 }
 
 export interface Preview {
+  /** El texto ya normalizado por el servidor: al que se refieren las marcas. */
+  text: string;
   masked: string;
   maskedInstruction: string;
   prompt: string;

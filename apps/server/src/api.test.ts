@@ -170,6 +170,16 @@ describe("vista previa y envío", () => {
     expect(sent).toEqual([]);
   });
 
+  it("un texto pegado con espacios raros se normaliza y la vista previa devuelve el texto ya normal", async () => {
+    const { authed } = await setup();
+    const raw = "Llamar al +1\u2009415\u202F555\u00A00199 (Oct 4\u2013Nov 4).";
+    const res = await authed("POST", "/api/preview", { text: raw });
+    const body = res.body as { text: string; masked: string; marks: { start: number; end: number; value: string }[] };
+    expect(body.text).toBe("Llamar al +1 415 555 0199 (Oct 4-Nov 4).");
+    expect(body.masked).toBe("Llamar al {{PHONE_1}} (Oct 4-Nov 4).");
+    for (const m of body.marks) expect(body.text.slice(m.start, m.end)).toBe(m.value);
+  });
+
   it("sin clave, el envío no sale y lo dice en español", async () => {
     const { authed, sent } = await setup();
     const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: "x" });

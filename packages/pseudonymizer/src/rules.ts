@@ -48,9 +48,10 @@ const DIGITS_END = "(?![\\p{L}\\p{N}]|(?:[ \\u00A0]{1,3}|[./-])\\p{N})";
 /**
  * Separadores dentro de un identificador: un punto, un guion o de uno a tres
  * espacios (un texto justificado o copiado de un PDF deja más de uno, como ya
- * se aceptaba en el IBAN). Sin saltos de línea: unirían renglones distintos.
+ * se aceptaba en el IBAN), también los duros, finos y de cifra que dejan los
+ * PDF. Sin saltos de línea: unirían renglones distintos.
  */
-const SPACES = "[ \\u00A0]{1,3}";
+const SPACES = "[ \\u00A0\\u2007\\u2009\\u202F]{1,3}";
 const SEP = `(?:${SPACES}|[.\\-])`;
 const SEP_NUSS = `(?:${SPACES}|[./\\-])`;
 /** Entre los grupos de miles de un número: un punto o espacios. */
@@ -108,8 +109,12 @@ const SPANISH_PHONE = new RegExp(
   `(?<![\\p{L}\\p{N}+]|\\p{N}[.,]|[€$]\\s?)(?:(?:\\+|00)34${SEP}?)?[6-9](?:${SEP}?\\d){8}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
   "gu",
 );
-/** Con el prefijo internacional (E.164: hasta 15 cifras). El +34 sigue el plan español. */
-const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])\+(?!34)[1-9](?:[ \u00A0.()-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
+/**
+ * Con el prefijo internacional (E.164: de 8 a 15 cifras), agrupadas por espacios
+ * (también finos o duros), puntos, guiones, rayas o paréntesis. El +34 sigue el
+ * plan español.
+ */
+const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])\+(?!34)[1-9](?:[ \u00A0\u2007\u2009\u202F.()\u2010-\u2015\u2212-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
 const MONEY_AFTER = /^\s?(?:€|\$|eur(?:os?)?(?!\p{L}))/iu;
 /** «600.000.000» es más a menudo un importe: así escrito, solo es teléfono si lo dice delante. */
 const THOUSANDS = /^\d{3}\.\d{3}\.\d{3}$/;

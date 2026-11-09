@@ -53,7 +53,9 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
         const next = await api.request<Preview>("POST", "/api/preview", input);
         if (id !== latest.current) return;
         setPreview(next);
-        setPreviewKey(inputKey);
+        // El servidor cambia los caracteres raros de un PDF (cajas, espacios finos): se enseña su texto, al que se refieren las marcas.
+        if (next.text !== input.text) setDraft(next.text);
+        setPreviewKey(next.text === input.text ? inputKey : JSON.stringify({ ...input, text: next.text }));
         setView("review");
         if (options.morph === true) setMorph((n) => n + 1);
       } catch (e) {

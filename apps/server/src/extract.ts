@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { getDocumentProxy } from "unpdf";
+import { normalizeText } from "./normalize.js";
 
 /*
  * El texto de un documento subido, sacado en este equipo: nada sale para
@@ -51,7 +52,8 @@ const decodeText = (bytes: Buffer): string => {
   }
 };
 
-const normalise = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+/** Sin BOM, con saltos de línea normales y sin los caracteres raros de los PDF (`normalize.ts`). */
+const normalise = (text: string): string => normalizeText(text).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 
 const assertLength = (text: string): void => {
   if (text.length > MAX_TEXT_CHARS) throw new ExtractError("too_long");

@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP hecho y correcciones de la verificación (P6) aplicadas (09/11/2026); pendiente de revisión y push. Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6; P7 (factura real del propietario) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -136,6 +136,21 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] S. Sugerencias: DNI/NIE con letra equivocada también se tapan;
     `/api/status` sin token no dice si hay clave ni el modelo; el envío exige
     `expectedPrompt`.
+
+- [ ] P7. Lo que dejó salir una factura real (en inglés, con datos
+  españoles); un commit por punto:
+  - [x] 1. Caracteres raros del PDF (espacios finos o duros, rayas,
+    glifos privados) normalizados en un único sitio tras extraer, y
+    teléfonos internacionales («+1 415 555 0199») tapados.
+  - [ ] 2. Direcciones con código postal: el tramo del detector se alarga
+    por las palabras con mayúscula de la misma línea, y una regla propia
+    (5 cifras y palabras con mayúscula hasta el final de la línea).
+  - [ ] 3. Empresas con forma jurídica (S.L., SL, S.A., Ltd, GmbH…) que no
+    están en el registro, también sin la forma jurídica; sin adivinar las
+    que no la llevan.
+  - [ ] 4. Los casos anteriores, con datos ficticios, en la evaluación de
+    fugas.
+  - [ ] 5. «Guardar en el registro» junto a «Tapar también».
 
 ## Criterios de aceptación
 
@@ -308,6 +323,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   evaluación con 0 fugas (5.168 marcadores en 200 documentos; 512 en 20 con
   el detector). Prueba a mano de la interfaz con Chrome sin ventana (puerto
   4398, parado después): sin errores. Commit `cfaa987`.
+- 09/11/2026, P7 punto 1: `apps/server/src/normalize.ts` cambia, en un único
+  sitio, los separadores de espacio de Unicode por un espacio, las rayas,
+  guiones raros y el signo menos por «-», los de línea y párrafo por un salto,
+  y los glifos privados, sin asignar o de sustitución (las cajas) por un
+  espacio. Pasa por ahí todo lo extraído y lo pegado (vista previa y envío);
+  la vista previa devuelve el texto ya normal y la interfaz lo enseña. Las
+  reglas de teléfono, además, aceptan esos espacios y rayas entre grupos
+  (por si el texto llega sin normalizar). Los internacionales con «+» y de 8
+  a 15 cifras ya se reconocían con separadores normales; lo que falló fue el
+  espacio fino del PDF. RED: `normalize.test.ts` sin módulo, el teléfono con
+  espacios finos sin encontrar en `rules.test.ts`, el texto extraído con rayas
+  raras en `extract.test.ts` y la vista previa sin texto normalizado en
+  `api.test.ts`. GREEN: 294 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

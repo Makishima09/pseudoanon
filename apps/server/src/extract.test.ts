@@ -126,3 +126,11 @@ describe("extractText", () => {
     expect((await failure(extractText("grande.txt", Buffer.alloc(MAX_UPLOAD_BYTES + 1, 0x61)))).code).toBe("too_large");
   });
 });
+
+describe("extractText: texto normal en las dos partes", () => {
+  it("los espacios y rayas raros que deja un PDF salen ya normalizados", async () => {
+    const raw = "Invoice number RYTFORKV\u20110008, Oct 4\u2013Nov 4, 2026. Tel +1\u2009415\u202F555\u00A00199";
+    const { text } = await extractText("factura.txt", Buffer.from(raw, "utf8"));
+    expect(text).toBe("Invoice number RYTFORKV-0008, Oct 4-Nov 4, 2026. Tel +1 415 555 0199");
+  });
+});

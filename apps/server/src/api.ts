@@ -12,6 +12,7 @@ import {
 } from "./auth.js";
 import { clientsFromCsv, CsvError } from "./csv.js";
 import { extractText as defaultExtract, ExtractError, type DocumentKind } from "./extract.js";
+import { normalizeText } from "./normalize.js";
 import type { NetworkMode, Settings, Store } from "./store.js";
 
 /*
@@ -168,10 +169,25 @@ export const createApi = (options: ApiOptions): Api => {
     return ok({ token: sessions.issue() });
   };
 
-  const preview = async (req: ApiRequest): Promise<ApiResponse> => ok(await guard.preview(parseJson(req.body) as never));
+  /**
+   * El texto pegado pasa por la misma normalización que el extraído: la
+   * vista previa devuelve el texto ya normal (`text`), que es el que enseña
+   * la interfaz y al que se refieren las marcas.
+   */
+  const normalizedInput = (input: Record<string, unknown>): Record<string, unknown> => ({
+    ...input,
+    ...(typeof input["text"] === "string" ? { text: normalizeText(input["text"]) } : {}),
+    ...(typeof input["instruction"] === "string" ? { instruction: normalizeText(input["instruction"]) } : {}),
+  });
+
+  const preview = async (req: ApiRequest): Promise<ApiResponse> => {
+    const input = normalizedInput(parseJson(req.body));
+    const result = await guard.preview(input as never);
+    return ok({ ...result, text: input["text"], instruction: input["instruction"] ?? "" });
+  };
 
   const send = async (req: ApiRequest): Promise<ApiResponse> => {
-    const input = parseJson(req.body);
+    const input = normalizedInput(parseJson(req.body));
     // Solo sale lo que se ha visto: sin la vista previa no hay envío.
     if (typeof input["expectedPrompt"] !== "string")
       throw new BadRequest("No se ha enviado nada: falta la vista previa. Pulsa «Ver lo que sale» y revisa lo que sale antes de enviar.");

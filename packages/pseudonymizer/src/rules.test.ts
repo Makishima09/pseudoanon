@@ -240,3 +240,25 @@ describe("findIdentifiers: solapes", () => {
     expect(found("Buenos días, adjunto la documentación pendiente del trimestre.")).toEqual([]);
   });
 });
+
+describe("findIdentifiers: teléfonos internacionales (factura en inglés)", () => {
+  it("con prefijo y de 8 a 15 cifras, agrupadas por espacios, puntos, guiones o paréntesis", () => {
+    for (const phone of ["+1 415 555 0199", "+1-415-555-0199", "+1 (415) 555-0199", "+44 (0)20 7946 0958", "+49.30.1234.5678", "+353 1 234 5678"]) {
+      const found = findIdentifiers(`Phone: ${phone}. Thanks.`);
+      expect(found.map((f) => f.kind), phone).toEqual(["phone"]);
+      expect(`Phone: ${phone}. Thanks.`.slice(found[0]?.start, found[0]?.end), phone).toBe(phone);
+    }
+  });
+
+  it("también si un PDF deja espacios finos o duros entre los grupos", () => {
+    const phone = "+1\u2009415\u202F555\u00A00199";
+    const found = findIdentifiers(`Tel ${phone}`);
+    expect(found.map((f) => f.kind)).toEqual(["phone"]);
+    expect(found[0]?.end).toBe(`Tel ${phone}`.length);
+  });
+
+  it("no toma por teléfono un importe con signo ni un número corto", () => {
+    expect(findIdentifiers("Saldo +1 250 €")).toEqual([]);
+    expect(findIdentifiers("Versión +12 345")).toEqual([]);
+  });
+});
