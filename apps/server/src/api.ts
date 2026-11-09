@@ -54,6 +54,7 @@ export interface ApiOptions {
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
 const API_KEY = /^[\x21-\x7e]{1,300}$/;
 const MIN_ACCESS_CODE = 10;
+const MAX_CONCURRENT_EXTRACTIONS = 2;
 
 const ok = (body: unknown, status = 200): ApiResponse => ({ status, body });
 const fail = (status: number, code: string, message: string): ApiResponse => ({ status, body: { error: { code, message } } });
@@ -125,7 +126,8 @@ const publicSettings = (s: Settings) => ({
 const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode", "generateAccessCode"]);
 
 const EXTRACT_MESSAGES: Readonly<Record<ExtractError["code"], [number, string]>> = {
-  too_large: [413, "El documento es demasiado grande (máximo 10 MB)."],
+  too_large: [413, "El documento es demasiado grande (máximo 10 MB, y no más de 30 MB descomprimido ni 1.000 páginas)."],
+  too_long: [413, "El documento tiene más de 200.000 caracteres de texto. Divídelo en partes y envíalas por separado."],
   unsupported_type: [415, "Solo se pueden subir documentos .txt, .pdf o .docx."],
   unreadable: [422, "No se ha podido leer el documento. ¿Está dañado o protegido con contraseña?"],
   no_text: [422, "El documento no tiene texto que se pueda leer (¿es un escaneo?). Copia y pega el texto."],
@@ -247,13 +249,18 @@ export const createApi = (options: ApiOptions): Api => {
     return ok({ added, duplicated, skipped: parsed.skipped, total: store.clients().length });
   };
 
+  // Leer un documento cuesta memoria y procesador: como mucho dos a la vez.
+  let extracting = 0;
   const extractDocument = async (req: ApiRequest): Promise<ApiResponse> => {
+    if (extracting >= MAX_CONCURRENT_EXTRACTIONS)
+      return fail(429, "busy", "Se está leyendo otro documento. Espera unos segundos y vuelve a subirlo.");
     let name = "";
     try {
       name = decodeURIComponent(req.headers["x-file-name"] ?? "");
     } catch {
       throw new BadRequest("El nombre del fichero no es válido.");
     }
+    extracting++;
     try {
       return ok(await extract(name, req.body));
     } catch (error) {
@@ -262,6 +269,8 @@ export const createApi = (options: ApiOptions): Api => {
         return fail(status, error.code, message);
       }
       throw error;
+    } finally {
+      extracting--;
     }
   };
 

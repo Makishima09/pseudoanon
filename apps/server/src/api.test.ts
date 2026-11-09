@@ -304,3 +304,47 @@ describe("rutas", () => {
     expect((await authed("DELETE", "/api/preview")).status).toBe(405);
   });
 });
+
+describe("documentos a la vez", () => {
+  it("como mucho dos extracciones a la vez; la tercera espera turno con un mensaje claro", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
+    dirs.push(dir);
+    const store = await createStore(dir);
+    const guard = createGuard({ knownEntities: () => [] });
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const api = createApi({
+      store,
+      guard,
+      network: { mode: "local", allowedHosts: new Set([HOST]) },
+      extract: async () => {
+        await gate;
+        return { kind: "txt", text: "hola" };
+      },
+    });
+    const req = (body: Buffer, token?: string): ApiRequest => ({
+      method: "POST",
+      path: token === undefined ? "/api/session" : "/api/extract",
+      headers: { host: HOST, ...(token === undefined ? {} : { "x-session-token": token, "x-file-name": "a.txt" }) },
+      body,
+      remoteAddress: "127.0.0.1",
+    });
+    const { token } = (await api.handle(req(Buffer.alloc(0)))).body as { token: string };
+    const first = api.handle(req(Buffer.from("a"), token));
+    const second = api.handle(req(Buffer.from("b"), token));
+    const third = await api.handle(req(Buffer.from("c"), token));
+    expect(third.status).toBe(429);
+    expect((third.body as { error: { message: string } }).error.message).toMatch(/otro documento/i);
+    release();
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect((await api.handle(req(Buffer.from("d"), token))).status).toBe(200);
+  });
+
+  it("un documento demasiado largo da un mensaje que dice el límite", async () => {
+    const { authed } = await setup();
+    const res = await authed("POST", "/api/extract", Buffer.from("x".repeat(200_001)), { "x-file-name": "largo.txt" });
+    expect(res.status).toBe(413);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/200\.000/);
+  });
+});

@@ -23,16 +23,15 @@ importers:
       '@pseudoanon/guard':
         specifier: workspace:^
         version: link:../../packages/guard
+      jszip:
+        specifier: ^3.10.1
+        version: 3.10.2
       mammoth:
         specifier: ^1.13.0
         version: 1.13.0
       unpdf:
         specifier: ^2.1.0
         version: 2.1.0
-    devDependencies:
-      jszip:
-        specifier: ^3.10.1
-        version: 3.10.2
 
   apps/web:
     dependencies:

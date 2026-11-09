@@ -124,7 +124,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [ ] W2. Modo red cifrado: HTTPS con certificado propio generado en
     `data/` y su huella en Ajustes (o, si no es proporcionado, HTTP
     documentado).
-  - [ ] W3. Extracción acotada: tamaño descomprimido de docx y pdf, texto
+  - [x] W3. Extracción acotada: tamaño descomprimido de docx y pdf, texto
     de más de 200.000 caracteres rechazado, extracciones simultáneas
     limitadas.
   - [ ] W4. Clientes nombrados en parte: nombre de pila, cada apellido (con
@@ -244,7 +244,18 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   bloqueaban, la sesión seguía tras cambiar el código, no había código
   generado, se aceptaban 9 caracteres). GREEN: 262 tests. Límite: quien falle
   a propósito puede bloquear a los demás un rato; un código de 6 caracteres
-  ya guardado sigue valiendo hasta que se cambie.
+  ya guardado sigue valiendo hasta que se cambie. Commit `aac0ee8`.
+- 09/11/2026, P6 W3: un `.docx` se mide descomprimido de verdad (con
+  JSZip, a trozos) y se rechaza si pasa de 30 MB o de 2.000 partes; un PDF
+  de más de 1.000 páginas se rechaza antes de leerlo y el resto se lee página
+  a página, parando en cuanto pasa de 200.000 caracteres; cualquier texto de
+  más de 200.000 caracteres se rechaza (`too_long`, 413, con el límite en el
+  mensaje); como mucho dos extracciones a la vez (la tercera, 429). RED: 3
+  tests de `extract.test.ts` (la bomba zip daba `unreadable` tras leerla, el
+  texto largo no fallaba, el PDF de 3 páginas pasaba) y 2 de `api.test.ts`
+  (la tercera extracción esperaba sin límite; sin mensaje con el límite).
+  GREEN: 267 tests. Límite: una sola página de PDF enorme sigue costando lo
+  que cueste a PDF.js. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

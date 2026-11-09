@@ -1,17 +1,24 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { extractText, ExtractError, MAX_UPLOAD_BYTES } from "./extract.js";
+import { extractText, ExtractError, MAX_TEXT_CHARS, MAX_UNPACKED_BYTES, MAX_UPLOAD_BYTES } from "./extract.js";
 
-/** Un PDF mínimo con una línea de texto, escrito a mano con sus posiciones. */
-const tinyPdf = (line: string): Buffer => {
-  const content = line === "" ? "" : `BT /F1 12 Tf 72 720 Td (${line}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
+/** Un PDF mínimo, una línea de texto por página, escrito a mano con sus posiciones. */
+const tinyPdf = (...lines: string[]): Buffer => {
+  const pages = lines.length === 0 ? [""] : lines;
+  const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+  const kids: string[] = [];
+  const font = 3 + pages.length * 2;
+  pages.forEach((line, i) => {
+    const pageId = 3 + i * 2;
+    // Cada salto de línea es otra línea, 14 puntos más abajo: lo que se sale de la página, PDF.js no lo lee.
+    const rows = line.split("\n").map((row, r) => `${r === 0 ? "" : "0 -14 Td "}(${row}) Tj`);
+    const content = line === "" ? "" : `BT /F1 10 Tf 40 760 Td ${rows.join(" ")} ET`;
+    kids.push(`${pageId} 0 R`);
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${pageId + 1} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`);
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  });
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`;
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, i) => {
@@ -89,6 +96,30 @@ describe("extractText", () => {
 
   it("un PDF sin texto (escaneado) lo dice", async () => {
     expect((await failure(extractText("escaneo.pdf", tinyPdf("")))).code).toBe("no_text");
+  });
+
+  it("un .docx que se infla al descomprimirlo (bomba zip) se rechaza sin leerlo entero", async () => {
+    const bomb = "<w:t>aaaaaaaaaa</w:t>".repeat(Math.ceil((MAX_UNPACKED_BYTES + 1024) / 20));
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", CONTENT_TYPES);
+    zip.file("_rels/.rels", RELS);
+    zip.file("word/document.xml", `<w:document xmlns:w="x"><w:body><w:p><w:r>${bomb}</w:r></w:p></w:body></w:document>`);
+    const bytes = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
+    expect(bytes.length).toBeLessThan(MAX_UPLOAD_BYTES);
+    expect((await failure(extractText("bomba.docx", bytes))).code).toBe("too_large");
+  });
+
+  it("un texto de más de 200.000 caracteres se rechaza con su propio código, venga de donde venga", async () => {
+    const long = "Texto ficticio de relleno. ".repeat(Math.ceil((MAX_TEXT_CHARS + 10) / 27));
+    expect((await failure(extractText("largo.txt", Buffer.from(long, "utf8")))).code).toBe("too_long");
+    expect((await failure(extractText("largo.docx", await tinyDocx([long])))).code).toBe("too_long");
+    const page = Array.from({ length: 50 }, () => "x".repeat(80)).join("\n");
+    expect((await failure(extractText("largo.pdf", tinyPdf(...Array.from({ length: 55 }, () => page))))).code).toBe("too_long");
+  });
+
+  it("un PDF con demasiadas páginas se rechaza antes de leerlas", async () => {
+    expect((await failure(extractText("muchas.pdf", tinyPdf("a", "b", "c"), { maxPdfPages: 2 }))).code).toBe("too_large");
+    expect((await extractText("pocas.pdf", tinyPdf("Uno", "Dos"), { maxPdfPages: 2 })).text).toMatch(/Uno[\s\S]*Dos/);
   });
 
   it("no acepta ficheros más grandes del límite", async () => {
