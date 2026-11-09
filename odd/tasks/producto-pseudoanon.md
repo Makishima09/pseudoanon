@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6, P7 y P8 subidos; P9 (cómo se ha detectado cada dato y reglas por etiquetas) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6, P7, P8 y P9 (cómo se ha detectado cada dato y reglas por etiquetas) subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -170,7 +170,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
     desplazamiento lateral; capturas en el scratchpad.
 
-- [ ] P9. Ver cómo se ha encontrado cada dato y reglas por etiquetas del
+- [x] P9. Ver cómo se ha encontrado cada dato y reglas por etiquetas del
   documento (nóminas, contratos, informes médicos, facturas); un commit por
   paso:
   - [x] 1. Reglas por etiquetas: el valor tras «Trabajador:», «D.», «Dña.»,
@@ -186,7 +186,7 @@ la «oficina virtual» y la imagen de la cajita.
     y el orden; explicación del proceso en cuatro pasos.
   - [x] 4. Tipo por defecto de la marca manual: «Empresa» si parece una
     empresa; si no, «Persona».
-  - [ ] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
+  - [x] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
     capturas.
 
 ## Criterios de aceptación
@@ -530,11 +530,21 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   «Persona». Se puede cambiar antes de tapar. RED: el test de
   `lib/text.test.ts` (`suggestManualKind is not a function`). GREEN: 348
   tests; comprobado en el navegador sin ventana («MB Ficticia Solutions» →
-  Empresa, «Herminia Supuesta» → Persona). Commit HASH_PENDIENTE.
+  Empresa, «Herminia Supuesta» → Persona). Commit `c4236fb`.
+- 10/11/2026, P9 paso 5 (comprobación): Chrome sin ventana sobre el servidor
+  compilado (puerto 4395, `PSEUDOANON_NO_OPEN=1`, parado después) con una
+  nómina ficticia («Trabajador: Eustaquio Imaginario Postizo», empresa sin
+  forma jurídica, domicilio, NAF, IBAN, correo, móvil, un nombre corriente
+  para la IA local y una marca manual): 5 por reglas, 2 del registro, 7 por
+  etiqueta, 1 por IA local y 1 manual; ventanita con foco dentro y Esc de
+  vuelta; sin errores en la consola y sin desplazamiento lateral a 1440 y
+  390 px. Capturas en `scratchpad/ui-p9/`. El servidor del propietario
+  (127.0.0.1:4317) no se ha tocado, pero sirve desde `apps/server/dist`, que
+  se ha vuelto a compilar: necesita reiniciarse para ver P9.
 
 ## Siguiente paso
 
-Volver a probar con la factura real del propietario. Pendiente de probar con
-medios reales: un envío con una clave de Anthropic de verdad (los tests usan
-un cliente falso) y el modo red desde otro equipo de la oficina con su
-navegador (aviso del certificado y comprobación de la huella).
+Reiniciar el pseudoanon del propietario (127.0.0.1:4317) para que sirva la
+versión con P9, y volver a probar con una nómina y la factura reales.
+Pendiente de probar con medios reales: un envío con una clave de Anthropic de
+verdad y el modo red desde otro equipo de la oficina.
