@@ -1,4 +1,5 @@
 import type { KnownEntity } from "@pseudoanon/pseudonymizer";
+import { normaliseText, NOT_A_NAME } from "./detected-names.js";
 
 /*
  * Qué valores conocidos se tapan siempre: los del registro de clientes de la
@@ -54,6 +55,43 @@ const kindOfName = (name: string, taxId: string): KnownEntity["kind"] => {
   return "person";
 };
 
+const lettersIn = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
+const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{M}\p{N}'’-]+/u).filter((w) => w !== "");
+
+/**
+ * Las formas de una persona nombrada solo en parte, como hace `model-guard`
+ * (email-legaltech) con los participantes de un correo:
+ *
+ * - cada palabra del nombre (el de pila, cada apellido) como alias que solo
+ *   cuenta con mayúscula inicial («Estimado Leocadio», «el Sr. Quimera»,
+ *   «PRADO»), nunca las partículas («de», «la») ni las de menos de tres
+ *   letras;
+ * - el orden «APELLIDOS, NOMBRE» de un nombre registrado en el orden normal
+ *   (el contrario ya lo cubre el seudonimizador), suponiendo que los dos
+ *   últimos son los apellidos (uno, si solo hay dos palabras).
+ *
+ * El nombre con el primer apellido y los dos apellidos solos ya los busca el
+ * seudonimizador. Aquí no hay propietario ni despacho que proteger: sus
+ * palabras no están en el registro de clientes.
+ */
+const personForms = (name: string): { aliases: string[]; capitalizedAliases: string[] } => {
+  const seen = new Set<string>();
+  const capitalizedAliases: string[] = [];
+  for (const word of wordsOf(name.replace(/,/g, " "))) {
+    const key = normaliseText(word);
+    if (lettersIn(word) < 3 || NOT_A_NAME.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    capitalizedAliases.push(word);
+  }
+  const aliases: string[] = [];
+  if (!name.includes(",")) {
+    const words = name.trim().split(/\s+/);
+    const surnames = words.length >= 3 ? 2 : words.length === 2 ? 1 : 0;
+    if (surnames > 0) aliases.push(`${words.slice(-surnames).join(" ")}, ${words.slice(0, -surnames).join(" ")}`);
+  }
+  return { aliases, capitalizedAliases };
+};
+
 /**
  * Los valores conocidos del registro. El nombre lleva sus alias como formas
  * del mismo valor. El mismo array de clientes da la misma lista (congelada):
@@ -68,8 +106,15 @@ export const entitiesFromClients = (clients: readonly ClientRecord[]): readonly 
     const name = client.name.trim();
     const taxId = client.taxId?.trim() ?? "";
     if (name !== "") {
-      const aliases = unique(client.aliases ?? [], name);
-      entities.push({ kind: kindOfName(name, taxId), value: name, ...(aliases.length > 0 ? { aliases } : {}) });
+      const kind = kindOfName(name, taxId);
+      const forms = kind === "person" ? personForms(name) : { aliases: [], capitalizedAliases: [] };
+      const aliases = unique([...(client.aliases ?? []), ...forms.aliases], name);
+      entities.push({
+        kind,
+        value: name,
+        ...(aliases.length > 0 ? { aliases } : {}),
+        ...(forms.capitalizedAliases.length > 0 ? { capitalizedAliases: forms.capitalizedAliases } : {}),
+      });
     }
     if (taxId !== "") entities.push({ kind: "tax_id", value: taxId });
     const email = client.email?.trim() ?? "";

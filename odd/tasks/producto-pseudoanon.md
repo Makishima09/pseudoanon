@@ -127,7 +127,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] W3. Extracción acotada: tamaño descomprimido de docx y pdf, texto
     de más de 200.000 caracteres rechazado, extracciones simultáneas
     limitadas.
-  - [ ] W4. Clientes nombrados en parte: nombre de pila, cada apellido (con
+  - [x] W4. Clientes nombrados en parte: nombre de pila, cada apellido (con
     mayúscula, sin partículas) y el orden «APELLIDOS, NOMBRE»; casos en la
     evaluación de fugas.
   - [ ] W5. Registro de envíos: se apunta antes de llamar a la IA (si no se
@@ -255,7 +255,21 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   texto largo no fallaba, el PDF de 3 páginas pasaba) y 2 de `api.test.ts`
   (la tercera extracción esperaba sin límite; sin mensaje con el límite).
   GREEN: 267 tests. Límite: una sola página de PDF enorme sigue costando lo
-  que cueste a PDF.js. Commit HASH_PENDIENTE.
+  que cueste a PDF.js. Commit `8a18568`.
+- 09/11/2026, P6 W4: cada persona del registro lleva como alias con
+  mayúscula su nombre de pila y cada apellido (sin partículas ni palabras de
+  menos de tres letras), y, si está en el orden normal, el orden «APELLIDOS,
+  NOMBRE» (el nombre con el primer apellido y los dos apellidos ya los cubría
+  el seudonimizador). No hay propietario ni despacho en este producto: no
+  hay palabras que proteger. La evaluación de fugas añade, por cliente,
+  «Estimado Nombre», «el Sr. Apellido», «Nombre llamó», «APELLIDOS, NOMBRE»
+  en mayúsculas y el segundo apellido suelto, con la mitad del registro en
+  cada orden, y compara por palabra entera. RED: 4 tests de
+  `known-entities.test.ts` y la evaluación con 804 fugas (55 con el
+  detector). GREEN: 272 tests; evaluación con 0 fugas (4.968 marcadores en
+  200 documentos; 492 en 20 con el detector). Límite: tapa de más (otra
+  persona con el mismo nombre de pila o apellido, escrito con mayúscula).
+  Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

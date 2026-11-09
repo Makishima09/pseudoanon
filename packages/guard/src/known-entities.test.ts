@@ -16,9 +16,14 @@ describe("entitiesFromClients", () => {
     expect(entities).toContainEqual({ kind: "tax_id", value: "B00000000" });
     expect(entities).toContainEqual({ kind: "email", value: "admin@talleres-inventados.es" });
     expect(entities).toContainEqual({ kind: "phone", value: "954 000 000" });
-    expect(entities).toContainEqual({ kind: "person", value: "RUIZ INVENTADA, ANA" });
+    expect(entities).toContainEqual({ kind: "person", value: "RUIZ INVENTADA, ANA", capitalizedAliases: ["RUIZ", "INVENTADA", "ANA"] });
     expect(entities).toContainEqual({ kind: "tax_id", value: "00000000T" });
-    expect(entities).toContainEqual({ kind: "person", value: "Leocadio Quimera Prado", aliases: ["Leo Quimera"] });
+    expect(entities).toContainEqual({
+      kind: "person",
+      value: "Leocadio Quimera Prado",
+      aliases: ["Leo Quimera", "Quimera Prado, Leocadio"],
+      capitalizedAliases: ["Leocadio", "Quimera", "Prado"],
+    });
   });
 
   it("los campos vacíos no dan valores", () => {
@@ -44,5 +49,47 @@ describe("entitiesFromClients", () => {
     const session = createPseudonymizer({ knownEntities: entitiesFromClients(CLIENTS) }).createSession();
     const masked = session.mask("Ana Ruiz Inventada (00000000T) trabaja para TISL; Leo Quimera escribe a admin@talleres-inventados.es.");
     expect(masked).not.toMatch(/Ana Ruiz|00000000T|TISL|Leo Quimera|talleres-inventados/);
+  });
+});
+
+describe("entitiesFromClients: una persona nombrada solo en parte", () => {
+  const maskWith = (clients: ClientRecord[], text: string) =>
+    createPseudonymizer({ knownEntities: entitiesFromClients(clients) }).createSession().mask(text);
+
+  it("el nombre de pila, cada apellido y el nombre con el primer apellido, escritos con mayúscula", () => {
+    const clients = [{ name: "Leocadio Quimera Prado" }];
+    for (const text of [
+      "El Sr. Quimera llegó tarde.",
+      "Leocadio llamó ayer.",
+      "Estimado Leocadio:",
+      "Firmado: Leocadio Quimera.",
+      "Ver la ficha de PRADO.",
+      "QUIMERA PRADO, LEOCADIO",
+    ]) {
+      expect(maskWith(clients, text), text).not.toMatch(/leocadio|quimera|prado/i);
+    }
+  });
+
+  it("también si el registro lo escribe como «APELLIDOS, NOMBRE»", () => {
+    const clients = [{ name: "QUIMERA PRADO, LEOCADIO" }];
+    for (const text of ["Leocadio llamó ayer.", "El Sr. Prado firmó.", "Leocadio Quimera Prado y QUIMERA PRADO, LEOCADIO"]) {
+      expect(maskWith(clients, text), text).not.toMatch(/leocadio|quimera|prado/i);
+    }
+  });
+
+  it("el orden «APELLIDOS, NOMBRE» de un nombre registrado en el orden normal es otra forma suya", () => {
+    const entities = entitiesFromClients([{ name: "Leocadio Quimera Prado" }]);
+    expect(entities[0]?.aliases).toContain("Quimera Prado, Leocadio");
+  });
+
+  it("las palabras sueltas solo con mayúscula, y nunca las partículas", () => {
+    const clients = [{ name: "Rosalía de la Fuente Blanco" }];
+    expect(maskWith(clients, "El coche blanco está en la fuente de la plaza.")).toBe("El coche blanco está en la fuente de la plaza.");
+    expect(maskWith(clients, "Habló con la Sra. Blanco.")).not.toContain("Blanco");
+  });
+
+  it("una empresa no se parte en palabras sueltas", () => {
+    const clients = [{ name: "Talleres Inventados S.L." }];
+    expect(maskWith(clients, "Los Talleres del barrio.")).toBe("Los Talleres del barrio.");
   });
 });

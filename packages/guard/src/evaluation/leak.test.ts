@@ -39,6 +39,11 @@ const plain = (s: string) =>
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
+/** Si `secret` está en `text` como palabra o frase entera (sin mayúsculas ni tildes): «Ana» no cuenta en «mañana». */
+const containsWords = (text: string, secret: string): boolean => {
+  const needle = plain(secret).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${needle}(?:$|[^a-z0-9])`).test(plain(text));
+};
 const compact = (s: string) => plain(s).replace(/[^a-z0-9@.]/g, "");
 
 /** Un teléfono escrito de varias formas: «612345678», «612 345 678», «+34 612 34 56 78». */
@@ -49,7 +54,8 @@ const phoneForms = (mobile: string) => [
 ];
 const spacedIban = (iban: string) => iban.replace(/(.{4})/g, "$1 ").trim();
 
-type Person = { record: ClientRecord; spoken: string[] };
+/** Un cliente, cómo se le nombra entero y cómo solo en parte (con lo que no puede salir). */
+type Person = { record: ClientRecord; spoken: string[]; partial: { line: string; secrets: string[] } };
 
 const makeClients = (n: number): Person[] =>
   Array.from({ length: n }, (_, i) => {
@@ -59,15 +65,24 @@ const makeClients = (n: number): Person[] =>
       return {
         record: { name, taxId: gen.cif().valid, email: `admin${i}@empresa-ficticia-${i}.es`, phone: `95${String(4000000 + i).padStart(7, "0")}`, aliases: [`EF${i}X`] },
         spoken: [name, short.toUpperCase()],
+        partial: { line: `Ver la ficha de ${short}.`, secrets: [short] },
       };
     }
     const first = pick(FIRST);
     const l1 = pick(LAST);
     const l2 = pick(LAST);
     const id = i % 2 === 0 ? gen.dni().valid : gen.nie().valid;
+    // La mitad, como los da un programa de gestión («APELLIDOS, NOMBRE»); la otra mitad, en el orden normal.
+    const name = i % 2 === 0 ? `${l1.toUpperCase()} ${l2.toUpperCase()}, ${first.toUpperCase()}` : `${first} ${l1} ${l2}`;
+    const inverted = `${l1} ${l2}, ${first}`.toUpperCase();
     return {
-      record: { name: `${l1.toUpperCase()} ${l2.toUpperCase()}, ${first.toUpperCase()}`, taxId: id, email: `${plain(first).replace(/ /g, "")}.${l1.toLowerCase()}@correo-ficticio.es`, phone: gen.mobile(), aliases: [] },
+      record: { name, taxId: id, email: `${plain(first).replace(/ /g, "")}.${l1.toLowerCase()}@correo-ficticio.es`, phone: gen.mobile(), aliases: [] },
       spoken: [`${first} ${l1} ${l2}`, `${first} ${l1}`, `Sr. ${l1} ${l2}`],
+      // Nombrado solo en parte: el nombre de pila, un apellido, o al revés y en mayúsculas.
+      partial: {
+        line: `Estimado ${first}: el Sr. ${l1} lo confirma. ${first} llamó ayer. Ficha: ${inverted}. Copia a ${l2}.`,
+        secrets: [first, l1, l2, inverted],
+      },
     };
   });
 
@@ -84,6 +99,8 @@ const makeDoc = (a: Person, b: Person): Doc => {
     `Contacto: ${a.record.email}, teléfono ${aPhone}. Para la gestoría, llamar al ${phoneForms(third.mobile)[1]}.`,
     `Comparecen además el NIE ${third.nie}, el NIF ${third.klm} y la sociedad con CIF ${third.cif}; vecino con DNI ${third.dni}.`,
     `Lo comentó ${a.spoken[2] ?? a.spoken[0]} con ${b.spoken[1] ?? b.spoken[0]} el 3 de marzo.`,
+    a.partial.line,
+    b.partial.line,
   ].join("\n");
   const secrets = [
     ...a.spoken,
@@ -93,6 +110,8 @@ const makeDoc = (a: Person, b: Person): Doc => {
     a.record.email ?? "",
     a.record.phone ?? "",
     ...Object.values(third),
+    ...a.partial.secrets,
+    ...b.partial.secrets,
   ].filter((s) => s !== "");
   return { text, secrets };
 };
@@ -124,8 +143,9 @@ const evaluate = async (docs: Doc[], clients: Person[], detector?: NameDetector,
     identifiers += findIdentifiers(out).length;
     const outPlain = plain(out);
     const outCompact = compact(out);
-    leakedSecrets += doc.secrets.filter((s) => outPlain.includes(plain(s)) || (compact(s).length >= 6 && outCompact.includes(compact(s)))).length;
-    leakedClients += registered.filter((s) => outPlain.includes(plain(s)) || (compact(s).length >= 6 && outCompact.includes(compact(s)))).length;
+    const leaks = (s: string) => containsWords(outPlain, s) || (compact(s).length >= 6 && outCompact.includes(compact(s)));
+    leakedSecrets += doc.secrets.filter(leaks).length;
+    leakedClients += registered.filter(leaks).length;
     if (result.answer !== composePrompt(INSTRUCTION, doc.text)) roundTripFailures++;
     placeholders += out.match(/\{\{[A-Z_]+_\d+\}\}/g)?.length ?? 0;
     if (out.includes("1.250,00 €")) amountsKept++;

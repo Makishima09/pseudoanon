@@ -56,7 +56,7 @@ poder demostrarlo.
   CIF, NUSS, IBAN, CCC y teléfonos (con su dígito de control cuando lo
   tienen). Importes, fechas y cifras quedan tal cual.
 - **Evaluación de fugas** con datos ficticios (200 documentos, 60 clientes,
-  más de 3.400 datos tapados): **cero** identificadores válidos y **cero**
+  casi 5.000 datos tapados): **cero** identificadores válidos y **cero**
   valores de clientes registrados en lo que sale, y la vuelta es exacta en
   todos. Ver [Evaluación de fugas](#evaluación-de-fugas).
 
@@ -115,7 +115,10 @@ Un CSV con una primera fila de nombres de columna: `nombre` (o `razón
 social`), y si los hay `NIF`, `correo`, `teléfono` y `alias` (varios,
 separados por `|`). Vale con comas, punto y coma o tabuladores, en UTF-8 o
 como lo guarda Excel. De cada persona se tapan también el nombre con el primer
-apellido y los dos apellidos solos.
+apellido, los dos apellidos solos, el orden «APELLIDOS, NOMBRE» y, escritos con
+mayúscula, el nombre de pila y cada apellido sueltos («Estimado Leocadio», «el
+Sr. Quimera»; nunca «de» o «la»). Es tapar de más a propósito: otro «Quimera»
+que no sea el cliente también se tapa, y vuelve en la respuesta.
 
 ## Técnico
 
@@ -163,7 +166,9 @@ escuchan solo en `127.0.0.1`, en un puerto libre.
 `packages/guard/src/evaluation/leak.test.ts` inventa 60 clientes (personas con
 DNI o NIE, empresas con CIF, con correo, teléfono y alias) y 200 documentos que
 los nombran de varias formas («Nombre Apellido», «Sr. Apellido Apellido», en
-mayúsculas…) junto con identificadores de terceros que no están en el registro
+mayúsculas…) y también solo en parte («Estimado Nombre», «el Sr. Apellido»,
+«APELLIDO APELLIDO, NOMBRE»), con la mitad del registro como «APELLIDOS,
+NOMBRE» y la otra mitad en el orden normal, junto con identificadores de terceros que no están en el registro
 (DNI, NIE, NIF K/L/M, CIF, IBAN con espacios, NUSS, CCC, móviles en varios
 formatos y correos), todos con control válido. Una IA falsa devuelve lo que
 recibe. Resultado:
@@ -171,7 +176,7 @@ recibe. Resultado:
 | | Solo reglas y registro | Con el detector de nombres |
 |---|---:|---:|
 | Documentos | 200 | 20 |
-| Datos tapados (marcadores) | 3.400 | 340 |
+| Datos tapados (marcadores) | 4.968 | 492 |
 | Identificadores válidos en lo que sale | 0 | 0 |
 | Valores insertados o de clientes en lo que sale | 0 | 0 |
 | Vueltas que no son exactas | 0 | 0 |
