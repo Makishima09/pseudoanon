@@ -71,7 +71,7 @@ export interface Client {
 export interface LogEntry {
   id: string;
   at: string;
-  status: "sent" | "error" | "blocked";
+  status: "pending" | "sent" | "error" | "blocked";
   model?: string;
   prompt?: string;
   counts?: Record<string, number>;

@@ -261,6 +261,27 @@ describe("send: el único camino hacia la IA", () => {
     expect(sent).toEqual([]);
   });
 
+  it("antes de llamar a la IA avisa con lo que va a salir (para apuntarlo); si ese aviso falla, no sale nada", async () => {
+    const { guard, sent } = guardWith();
+    const seen: string[] = [];
+    await guard.send(SEND, { ...KEY, beforeSend: async (outgoing) => void seen.push(outgoing.prompt) });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(sent[0]?.params.messages[0]?.content);
+    expect(seen[0]).not.toContain("00000000T");
+
+    const failing = guardWith();
+    const error = await rejection(
+      failing.guard.send(SEND, {
+        ...KEY,
+        beforeSend: async () => {
+          throw new Error("disco lleno");
+        },
+      }),
+    );
+    expect(error.code).toBe("log_failed");
+    expect(failing.sent).toEqual([]);
+  });
+
   it("si la IA falla, lo dice con su código y sin datos", async () => {
     const guard = createGuard({
       knownEntities: () => ENTITIES,

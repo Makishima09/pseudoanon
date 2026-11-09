@@ -32,12 +32,32 @@ export interface StoredClient extends ClientRecord {
   aliases: string[];
 }
 
-export type LogEntry =
-  | { status: "sent"; model: string; prompt: string; counts: Record<string, number> }
-  | { status: "error"; model: string; prompt: string; counts: Record<string, number>; reason: string; httpStatus?: number }
-  | { status: "blocked"; reason: string };
+/**
+ * Una línea del registro de envíos. Cada envío se apunta antes de salir
+ * (`pending`, con lo que sale ya tapado) y después se añade otra línea con su
+ * resultado (`update`). Al leer, se juntan. Si el resultado no llegó a
+ * apuntarse, se queda como «pendiente»: salió, pero no consta cómo acabó.
+ */
+export type BlockedEntry = { status: "blocked"; reason: string };
+export type Outcome = { status: "sent" } | { status: "error"; reason: string; httpStatus?: number };
 
-export type StoredLogEntry = LogEntry & { id: string; at: string };
+type StoredLine =
+  | ({ id: string; at: string } & BlockedEntry)
+  | { id: string; at: string; status: "pending"; model: string; prompt: string; counts: Record<string, number> }
+  | ({ id: string; at: string; update: true } & Outcome);
+
+export type StoredLogEntry = {
+  id: string;
+  at: string;
+  status: "pending" | "sent" | "error" | "blocked";
+  model?: string;
+  prompt?: string;
+  counts?: Record<string, number>;
+  reason?: string;
+  httpStatus?: number;
+  /** Cuándo se apuntó el resultado. */
+  finishedAt?: string;
+};
 
 export interface Store {
   settings(): Settings;
@@ -48,7 +68,12 @@ export interface Store {
   addClients(clients: readonly ClientRecord[]): Promise<{ added: number; duplicated: number }>;
   removeClient(id: string): Promise<boolean>;
   clearClients(): Promise<void>;
-  appendLog(entry: LogEntry): Promise<void>;
+  /** Un envío bloqueado (no salió nada): sin texto. */
+  appendLog(entry: BlockedEntry): Promise<void>;
+  /** Apunta lo que va a salir, antes de enviarlo. Devuelve su identificador. */
+  startLog(outgoing: { model: string; prompt: string; counts: Record<string, number> }): Promise<string>;
+  /** Completa un envío apuntado con su resultado. */
+  finishLog(id: string, outcome: Outcome): Promise<void>;
   readLog(limit?: number): Promise<StoredLogEntry[]>;
 }
 
@@ -127,6 +152,10 @@ export const createStore = async (dir: string): Promise<Store> => {
     clients = Object.freeze(next);
   };
 
+  /** El registro de envíos solo crece: cada línea se añade al final, en orden. */
+  const appendLine = (line: StoredLine): Promise<void> =>
+    serial(() => appendFile(logPath, `${JSON.stringify(line)}\n`, { encoding: "utf8", mode: 0o600 }));
+
   return {
     settings: () => ({ ...settings }),
 
@@ -178,11 +207,15 @@ export const createStore = async (dir: string): Promise<Store> => {
 
     clearClients: () => serial(() => saveClients([])),
 
-    appendLog: (entry) =>
-      serial(async () => {
-        const line: StoredLogEntry = { id: randomUUID(), at: new Date().toISOString(), ...entry };
-        await appendFile(logPath, `${JSON.stringify(line)}\n`, { encoding: "utf8", mode: 0o600 });
-      }),
+    appendLog: (entry) => appendLine({ id: randomUUID(), at: new Date().toISOString(), ...entry }),
+
+    startLog: async (outgoing) => {
+      const id = randomUUID();
+      await appendLine({ id, at: new Date().toISOString(), status: "pending", ...outgoing });
+      return id;
+    },
+
+    finishLog: (id, outcome) => appendLine({ id, at: new Date().toISOString(), update: true, ...outcome }),
 
     readLog: async (limit = 200) => {
       let text: string;
@@ -192,16 +225,30 @@ export const createStore = async (dir: string): Promise<Store> => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
         throw error;
       }
-      const entries: StoredLogEntry[] = [];
-      for (const line of text.split("\n")) {
-        if (line.trim() === "") continue;
+      const byId = new Map<string, StoredLogEntry>();
+      for (const raw of text.split("\n")) {
+        if (raw.trim() === "") continue;
+        let line: StoredLine;
         try {
-          entries.push(JSON.parse(line) as StoredLogEntry);
+          line = JSON.parse(raw) as StoredLine;
         } catch {
           // Una línea a medias (un corte de luz al escribir) no tumba el registro entero.
+          continue;
         }
+        if ("update" in line) {
+          const entry = byId.get(line.id);
+          if (entry === undefined) continue;
+          entry.status = line.status;
+          entry.finishedAt = line.at;
+          if (line.status === "error") {
+            entry.reason = line.reason;
+            if (line.httpStatus !== undefined) entry.httpStatus = line.httpStatus;
+          }
+          continue;
+        }
+        byId.set(line.id, { ...line });
       }
-      return entries.reverse().slice(0, limit);
+      return [...byId.values()].reverse().slice(0, limit);
     },
   };
 };

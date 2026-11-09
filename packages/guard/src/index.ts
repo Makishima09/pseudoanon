@@ -1,4 +1,4 @@
-export { composePrompt, createGuard, DEFAULT_MAX_TOKENS, GuardError, MAX_INSTRUCTION_CHARS, MAX_TEXT_CHARS } from "./guard.js";
+export { composePrompt, countPlaceholders, createGuard, DEFAULT_MAX_TOKENS, GuardError, MAX_INSTRUCTION_CHARS, MAX_TEXT_CHARS } from "./guard.js";
 export type {
   Guard,
   GuardErrorCode,
@@ -9,6 +9,7 @@ export type {
   MarkSource,
   MessageParams,
   MessagesClient,
+  Outgoing,
   Preview,
   PreviewInput,
   RequestOptions,

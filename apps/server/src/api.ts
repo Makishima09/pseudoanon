@@ -1,4 +1,4 @@
-import { GuardError, type Guard } from "@pseudoanon/guard";
+import { GuardError, type Guard, type Outgoing } from "@pseudoanon/guard";
 import {
   createCodeLimiter,
   createSessions,
@@ -92,6 +92,8 @@ const guardFailure = (error: GuardError): ApiResponse => {
                   : "No se ha podido contactar con Anthropic. Comprueba la conexión a internet.";
       return fail(502, error.code, `${why} Lo que salió iba tapado.`);
     }
+    case "log_failed":
+      return fail(503, error.code, `${NOTHING_SENT} No se ha podido apuntar el envío en el registro (¿disco lleno o sin permiso en la carpeta «data»?).`);
     case "restore_failed":
       return fail(
         502,
@@ -164,29 +166,29 @@ export const createApi = (options: ApiOptions): Api => {
   const send = async (req: ApiRequest): Promise<ApiResponse> => {
     const input = parseJson(req.body);
     const settings = store.settings();
+    // Se apunta lo que va a salir antes de que salga: si no se puede apuntar, no sale.
+    let logId: string | undefined;
+    const beforeSend = async (outgoing: Outgoing): Promise<void> => {
+      logId = await store.startLog(outgoing);
+    };
     let result;
     try {
-      result = await guard.send({ ...(input as object), model: settings.model } as never, { apiKey: settings.apiKey ?? "" });
+      result = await guard.send({ ...(input as object), model: settings.model } as never, { apiKey: settings.apiKey ?? "", beforeSend });
     } catch (error) {
       if (error instanceof GuardError) {
-        if (error.code === "model_failed") {
-          // Salió (tapado) y falló: se apunta lo que salió.
-          const prompt = error.sentPrompt ?? "";
-          await store.appendLog({
-            status: "error",
-            model: settings.model,
-            prompt,
-            counts: countPlaceholders(prompt),
-            reason: error.code,
-            ...(error.status === undefined ? {} : { httpStatus: error.status }),
-          });
-        } else if (error.code !== "restore_failed") {
-          await store.appendLog({ status: "blocked", reason: error.code });
+        // Lo que no se pueda apuntar aquí no cambia el error que ve la persona.
+        if (logId !== undefined) {
+          await store
+            .finishLog(logId, { status: "error", reason: error.code, ...(error.status === undefined ? {} : { httpStatus: error.status }) })
+            .catch(() => undefined);
+        } else if (error.code !== "log_failed") {
+          await store.appendLog({ status: "blocked", reason: error.code }).catch(() => undefined);
         }
       }
       throw error;
     }
-    await store.appendLog({ status: "sent", model: result.model, prompt: result.prompt, counts: countPlaceholders(result.prompt) });
+    // Ya salió y ha vuelto: si falla apuntar el resultado, la respuesta no se pierde (consta como pendiente).
+    if (logId !== undefined) await store.finishLog(logId, { status: "sent" }).catch(() => undefined);
     return ok(result);
   };
 
@@ -334,14 +336,4 @@ export const createApi = (options: ApiOptions): Api => {
       return fail(404, "not_found", "No existe.");
     },
   };
-};
-
-/** Cuántos marcadores de cada tipo lleva lo que salió. */
-const countPlaceholders = (prompt: string): Record<string, number> => {
-  const counts: Record<string, number> = {};
-  for (const m of prompt.matchAll(/\{\{([A-Z_]+)_\d+\}\}/g)) {
-    const category = m[1] ?? "";
-    counts[category] = (counts[category] ?? 0) + 1;
-  }
-  return counts;
 };

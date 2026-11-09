@@ -130,7 +130,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] W4. Clientes nombrados en parte: nombre de pila, cada apellido (con
     mayúscula, sin partículas) y el orden «APELLIDOS, NOMBRE»; casos en la
     evaluación de fugas.
-  - [ ] W5. Registro de envíos: se apunta antes de llamar a la IA (si no se
+  - [x] W5. Registro de envíos: se apunta antes de llamar a la IA (si no se
     puede, no sale) y se completa con el resultado; `restore_failed`
     también.
   - [ ] S. Sugerencias: DNI/NIE con letra equivocada también se tapan;
@@ -269,7 +269,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   detector). GREEN: 272 tests; evaluación con 0 fugas (4.968 marcadores en
   200 documentos; 492 en 20 con el detector). Límite: tapa de más (otra
   persona con el mismo nombre de pila o apellido, escrito con mayúscula).
-  Commit HASH_PENDIENTE.
+  Commit `82e9573`.
+- 09/11/2026, P6 W5: el guardián avisa con lo que va a salir (ya tapado y
+  comprobado) justo antes de llamar a la IA (`beforeSend`); el servidor lo
+  apunta como «pendiente» y, si no puede, no sale nada (`log_failed`, 503).
+  Después se añade una línea con el resultado (enviado, o error con su
+  motivo, también `restore_failed`); al leer se juntan. Si falla apuntar el
+  resultado de un envío bueno, la respuesta llega igual y el envío consta
+  como «pendiente». RED: 2 tests de `store.test.ts` (`startLog` no
+  existía), 1 de `guard.test.ts` (sin aviso previo) y 3 de `api.test.ts`
+  (`restore_failed` sin apuntar, envío sin registro previo, 500 si fallaba
+  el registro tras enviar). GREEN: 277 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

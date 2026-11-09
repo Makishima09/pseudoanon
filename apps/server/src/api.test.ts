@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGuard, entitiesFromClients, type MessageParams, type MessagesClient } from "@pseudoanon/guard";
+import { createGuard, entitiesFromClients, GuardError, type Guard, type MessageParams, type MessagesClient } from "@pseudoanon/guard";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApi, type ApiRequest } from "./api.js";
 import { createStore, type Store } from "./store.js";
@@ -346,5 +346,73 @@ describe("documentos a la vez", () => {
     const res = await authed("POST", "/api/extract", Buffer.from("x".repeat(200_001)), { "x-file-name": "largo.txt" });
     expect(res.status).toBe(413);
     expect((res.body as { error: { message: string } }).error.message).toMatch(/200\.000/);
+  });
+});
+
+describe("registro de envíos: se apunta antes de salir", () => {
+  const stubbed = async (send: Guard["send"], storeOverrides: Partial<Store> = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
+    dirs.push(dir);
+    const real = await createStore(dir);
+    const store: Store = { ...real, ...storeOverrides };
+    await real.updateSettings({ apiKey: "sk-ant-ficticia-1234" });
+    const guard: Guard = { preview: async () => Promise.reject(new Error("no se usa")), send };
+    const api = createApi({ store, guard, network: { mode: "local", allowedHosts: new Set([HOST]) } });
+    const call = async (method: string, path: string, body?: unknown, token?: string) =>
+      api.handle({
+        method,
+        path,
+        headers: { host: HOST, ...(token === undefined ? {} : { "x-session-token": token }) },
+        body: body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body)),
+        remoteAddress: "127.0.0.1",
+      });
+    const token = ((await call("POST", "/api/session")).body as { token: string }).token;
+    return { real, send: (body: unknown) => call("POST", "/api/send", body, token), log: async () => real.readLog() };
+  };
+  const BODY = { text: "x", instruction: "Resume.", expectedPrompt: "p" };
+  const OUTGOING = { prompt: "Resume.\n\n<documento>\n{{PERSON_1}}\n</documento>", model: "m", counts: { PERSON: 1 } };
+
+  it("si la respuesta llega pero no se puede restaurar, queda apuntado como error con lo que salió", async () => {
+    const { send, log } = await stubbed(async (_input, options) => {
+      await options.beforeSend?.(OUTGOING);
+      throw new GuardError("restore_failed");
+    });
+    expect((await send(BODY)).status).toBe(502);
+    const entries = await log();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ status: "error", reason: "restore_failed", prompt: OUTGOING.prompt });
+  });
+
+  it("si no se puede apuntar antes, no sale nada y lo dice", async () => {
+    let called = false;
+    const { send } = await stubbed(
+      async (_input, options) => {
+        await options.beforeSend?.(OUTGOING).catch((e: unknown) => {
+          throw new GuardError("log_failed", e);
+        });
+        called = true;
+        throw new Error("no debería llegar aquí");
+      },
+      { startLog: async () => Promise.reject(new Error("disco lleno")) },
+    );
+    const res = await send(BODY);
+    expect(res.status).toBe(503);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/No se ha enviado nada/);
+    expect(called).toBe(false);
+  });
+
+  it("si falla apuntar el resultado después de un envío bueno, la respuesta no se pierde", async () => {
+    const { send, log } = await stubbed(
+      async (_input, options) => {
+        await options.beforeSend?.(OUTGOING);
+        return { model: "m", prompt: OUTGOING.prompt, masked: "", maskedInstruction: "", answer: "Hecho.", restoredMarks: [], unresolved: [], stopReason: "end_turn" };
+      },
+      { finishLog: async () => Promise.reject(new Error("disco lleno")) },
+    );
+    const res = await send(BODY);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ answer: "Hecho." });
+    // Lo que salió sí quedó apuntado antes de salir.
+    expect((await log())[0]).toMatchObject({ status: "pending", prompt: OUTGOING.prompt });
   });
 });

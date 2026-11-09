@@ -55,7 +55,9 @@ export type GuardErrorCode =
   /** La petición salió (tapada) y la IA respondió con un error o no respondió. */
   | "model_failed"
   /** La respuesta llegó, pero no se pudo restaurar. */
-  | "restore_failed";
+  | "restore_failed"
+  /** No se pudo apuntar el envío antes de hacerlo (`beforeSend`): no ha salido nada. */
+  | "log_failed";
 
 const MESSAGES: Readonly<Record<GuardErrorCode, string>> = {
   invalid_request: "Request not sent: invalid request.",
@@ -64,6 +66,7 @@ const MESSAGES: Readonly<Record<GuardErrorCode, string>> = {
   not_configured: "Request not sent: no API key configured.",
   model_failed: "The model call failed.",
   restore_failed: "Response received but placeholders could not be restored.",
+  log_failed: "Request not sent: it could not be logged first.",
 };
 
 export class GuardError extends Error {
@@ -141,6 +144,19 @@ export interface SendOptions {
    * lo que sale sin pasar por el seudonimizador: la petición no sale.
    */
   requestOptions?: RequestOptions;
+  /**
+   * Se llama con lo que va a salir, ya comprobado, justo antes de llamar a la
+   * IA (para apuntarlo en el registro de envíos). Si falla, no sale nada.
+   */
+  beforeSend?: (outgoing: Outgoing) => Promise<void>;
+}
+
+/** Lo que sale hacia la IA: solo texto tapado. */
+export interface Outgoing {
+  prompt: string;
+  model: string;
+  /** Cuántos marcadores de cada tipo lleva `prompt`. */
+  counts: Record<string, number>;
 }
 
 export type MarkSource = "rule" | "registry" | "detected" | "manual";
@@ -287,6 +303,16 @@ export const composePrompt = (instruction: string, text: string): string =>
 
 const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
 
+/** Cuántos marcadores de cada tipo lleva un texto. */
+export const countPlaceholders = (text: string): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const p of findPlaceholders(text)) {
+    const category = categoryOf(p.canonical);
+    counts[category] = (counts[category] ?? 0) + 1;
+  }
+  return counts;
+};
+
 /**
  * Las marcas de un texto ya tapado, con su sitio en el original, y el original
  * reconstruido a partir de ellas. Un marcador que no dio la sesión (venía
@@ -402,6 +428,14 @@ export const createGuard = (options: GuardOptions): Guard => {
 
       const { session, preview } = await prepare(checked);
       if (expectedPrompt !== undefined && expectedPrompt !== preview.prompt) throw new GuardError("preview_mismatch");
+
+      if (sendOptions.beforeSend !== undefined) {
+        try {
+          await sendOptions.beforeSend({ prompt: preview.prompt, model, counts: countPlaceholders(preview.prompt) });
+        } catch (error) {
+          throw new GuardError("log_failed", error);
+        }
+      }
 
       // La petición entera la escribe este paquete: nada de quien llama sale sin pasar por la sesión.
       const params: MessageParams = {

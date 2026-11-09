@@ -149,7 +149,9 @@ resúmenes); se cambia en Ajustes.
 **Datos.** En `data/` (fuera de git): `settings.json`, `clients.json` y
 `send-log.jsonl`. El registro de envíos guarda solo lo que salió, tapado, o
 «bloqueado» sin texto cuando no salió nada; nunca el original ni la respuesta
-restaurada.
+restaurada. Cada envío se apunta antes de salir (si no se puede apuntar, no
+sale) y después se completa con el resultado, también cuando la respuesta no
+se pudo restaurar.
 
 **Comprobaciones.**
 

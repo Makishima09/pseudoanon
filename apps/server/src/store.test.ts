@@ -59,13 +59,26 @@ describe("store", () => {
   it("el registro de envíos se añade línea a línea y se lee del más nuevo al más viejo", async () => {
     const dir = tempDir();
     const store = await createStore(dir);
-    await store.appendLog({ status: "sent", model: "m", prompt: "uno {{PERSON_1}}", counts: { PERSON: 1 } });
+    const id = await store.startLog({ model: "m", prompt: "uno {{PERSON_1}}", counts: { PERSON: 1 } });
     await store.appendLog({ status: "blocked", reason: "protection_failed" });
     const log = await store.readLog();
-    expect(log.map((e) => e.status)).toEqual(["blocked", "sent"]);
-    expect(log[1]).toMatchObject({ prompt: "uno {{PERSON_1}}", model: "m" });
+    expect(log.map((e) => e.status)).toEqual(["blocked", "pending"]);
+    expect(log[1]).toMatchObject({ id, prompt: "uno {{PERSON_1}}", model: "m" });
     expect(typeof log[0]?.at).toBe("string");
     expect(readFileSync(join(dir, "send-log.jsonl"), "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
+  it("un envío se apunta antes de salir y luego se completa con su resultado, sin perder lo que salió", async () => {
+    const dir = tempDir();
+    const store = await createStore(dir);
+    const ok = await store.startLog({ model: "m", prompt: "uno {{PERSON_1}}", counts: { PERSON: 1 } });
+    const ko = await store.startLog({ model: "m", prompt: "dos {{TAX_ID_1}}", counts: { TAX_ID: 1 } });
+    await store.finishLog(ok, { status: "sent" });
+    await store.finishLog(ko, { status: "error", reason: "restore_failed" });
+    const log = await store.readLog();
+    expect(log).toHaveLength(2);
+    expect(log[0]).toMatchObject({ id: ko, status: "error", reason: "restore_failed", prompt: "dos {{TAX_ID_1}}" });
+    expect(log[1]).toMatchObject({ id: ok, status: "sent", prompt: "uno {{PERSON_1}}", counts: { PERSON: 1 } });
   });
 
   it("los ficheros no los puede leer otro usuario (donde el sistema lo permite)", async () => {
