@@ -1,0 +1,21 @@
+{
+  "name": "pseudoanon",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Aplicación local para usar la IA con los datos identificativos de los clientes seudonimizados",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build --dry",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.11"
+  }
+}

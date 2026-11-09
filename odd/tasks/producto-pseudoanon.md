@@ -1,0 +1,152 @@
+# Producto pseudoanon (MVP)
+
+Estado: en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+`main` (repo nuevo).
+
+## Objetivo
+
+Un producto propio, separado de email-legaltech, para vender a asesorías y
+despachos (con Adrián, 50/50). Es una aplicación local que corre en el PC de
+la oficina o en una «cajita» (un mini servidor de enchufar y funcionar). La
+persona escribe o sube un documento, ve qué datos se tapan, lo envía a la IA
+con los datos tapados y recibe la respuesta con sus datos de vuelta, sin que
+salgan de la oficina tal cual.
+
+## Problema
+
+Las asesorías usan la IA con nóminas, contratos e informes médicos, y los
+datos de sus clientes salen tal cual. En email-legaltech la seudonimización
+funciona, pero es invisible: no hay forma de enseñar qué se tapa.
+
+## Por qué
+
+Ver lo que se tapa es lo que se vende. La pantalla principal tiene que
+enseñarlo de un vistazo.
+
+## Alcance del MVP
+
+- **Paquetes reutilizados:** se copian `pseudonymizer` y `name-detector` de
+  email-legaltech (`C:\Users\Silver\Documents\Code\JAIZME\email-legaltech\packages\`)
+  con sus tests, manteniendo los avisos de licencia (Reforma Digital, MIT;
+  Rampart Edge, CC0). Nada de email, Graph, Outlook ni Hermes.
+- **Un punto único de salida hacia la IA,** al estilo de `model-guard`:
+  detecta, tapa, comprueba y, si algo falla, no sale nada.
+- **Entrada:**
+  - texto pegado;
+  - documentos `.txt`, `.pdf` y `.docx`, con el texto extraído en local.
+- **Registro de clientes:**
+  - se importa desde un CSV (nombre, NIF/CIF, correo y teléfono, y los
+    alias si los hay);
+  - se guarda en local;
+  - se puede ver y borrar.
+- **Pantalla principal**, en tres partes:
+  - **Original:** lo que se escribió o subió, con cada dato detectado
+    resaltado por tipo. La persona puede marcar una palabra para que se tape
+    o desmarcar una detección.
+  - **Lo que sale a la IA:** el mismo texto con los marcadores, que es
+    exactamente lo que se enviaría, más el número de datos tapados por tipo.
+  - **Respuesta:** la instrucción («resume», «redacta», «revisa»…) y la
+    respuesta de la IA con los datos restaurados, resaltando lo restaurado.
+- **Ajustes:**
+  - la clave de Anthropic y el modelo, guardados en local;
+  - el modo de red: solo este equipo, o la red de la oficina con código de
+    acceso.
+- **Registro de envíos:** guarda en local qué se envió, ya tapado, cuándo y
+  con qué modelo, para poder demostrarlo. Nunca guarda el original.
+- **Números:** solo se tapan los que identifican a alguien (DNI, NIE, NIF,
+  CIF, NUSS, IBAN, CCC y teléfonos). Importes y cifras quedan tal cual.
+
+Fuera del MVP, para una fase siguiente: el dictado local (ya está hecho en
+email-legaltech, en `packages/local-transcription`), las cuentas de usuario,
+la «oficina virtual» y la imagen de la cajita.
+
+## Diseño técnico
+
+- **Base:** Node 22, TypeScript estricto y monorepo pnpm:
+  - `packages/pseudonymizer`;
+  - `packages/name-detector`;
+  - `packages/guard` (el punto único de salida);
+  - `apps/server` (un HTTP local que sirve la interfaz y la API);
+  - `apps/web` (Vite + React + TypeScript).
+- **Red:** el servidor escucha en `127.0.0.1` por defecto. El modo red de
+  oficina escucha en la red local y pide un código de acceso, y las
+  peticiones de la API llevan un token. Hay que comprobar el origen.
+- **Datos:** todo en una carpeta `data/` local, ignorada por git.
+- **Anthropic:** la llamada pasa solo por `packages/guard`. Hay un test, como
+  el de «punto único» de email-legaltech, que comprueba que ningún otro
+  archivo llama a la red.
+- **Interfaz:** nueva y propia, sin parecido con email-legaltech.
+  - Limpia, profesional y de confianza: sobria, con un único momento de
+    movimiento con sentido. Por ejemplo, al pulsar «Ver lo que sale», los
+    datos se convierten en marcadores.
+  - Español en toda la interfaz.
+  - Accesible.
+  - Se adapta a pantalla pequeña.
+- **Nombre provisional:** «pseudoanon». La marca se decide después.
+
+## Restricciones
+
+- Solo datos ficticios en tests, ejemplos y capturas.
+- Es seudonimización, no anonimización: la interfaz y los textos nunca dicen
+  «anónimo» ni «anonimizar».
+- Fallar cerrado: si algo no se puede tapar o comprobar, no sale nada y se
+  avisa.
+- Sin llamadas reales a Anthropic en los tests.
+- Commits convencionales en español, sin atribución a IA; rutas explícitas.
+- Comentarios y documentación en español; identificadores en inglés.
+
+## Tareas
+
+- [x] P1. Monorepo y paquetes: estructura pnpm, TypeScript, vitest, y la copia
+  de `pseudonymizer` y `name-detector` con sus tests en verde y sus avisos de
+  licencia.
+- [ ] P2. Punto único de salida (`packages/guard`): detectar, tapar,
+  comprobar, llamar a Anthropic (con el cliente inyectable para los tests) y
+  restaurar. Incluye el test de punto único.
+- [ ] P3. Servidor local, con su API:
+  - vista previa de lo que sale y extracción de documentos;
+  - registro de clientes (importar CSV, listar, borrar);
+  - ajustes, envío a la IA y registro de envíos;
+  - código de acceso y comprobación de origen.
+- [ ] P4. Interfaz web: la pantalla de tres partes, con marcar y desmarcar,
+  y las pantallas de registro de clientes, ajustes y registro de envíos.
+- [ ] P5. Cierre:
+  - una orden para arrancar (`pnpm start`) y la guía para la cajita;
+  - README de venta y técnico, con los límites dichos claramente;
+  - una evaluación de fugas con datos ficticios.
+
+## Criterios de aceptación
+
+- `pnpm start` abre la aplicación en el navegador del propio equipo, sin
+  configuración, salvo la clave de Anthropic para enviar.
+- La vista previa enseña lo que saldría sin llamar a ningún servicio.
+- La evaluación de fugas no encuentra ningún identificador válido ni ningún
+  cliente registrado en lo que sale, y la vuelta es exacta.
+- `pnpm test` y `pnpm build` en verde.
+
+## TDD
+
+Tests primero en la lógica (paquetes y servidor). Runner: vitest.
+
+## Rutas y entrega
+
+- Un escritor delegado, que lo construye en tareas, con un commit por tarea.
+- Previsión: más de 3.000 líneas, porque se copian los paquetes. Repo nuevo y
+  privado; push cuando lo decida el propietario.
+- RDD: desactivada (global).
+
+## Progreso
+
+- 09/11/2026: repo creado (privado), README inicial y este documento.
+- 09/11/2026, P1 (escritor delegado): monorepo pnpm (Node 22, TypeScript
+  estricto, vitest) y copia de `pseudonymizer` y `name-detector` como
+  `@pseudoanon/*`, con sus avisos (Reforma Digital MIT en
+  `THIRD_PARTY_NOTICES.md`; Rampart Edge CC0 en `models/rampart-edge/LICENSE`)
+  y la huella del modelo intacta. RED: sin el workspace, `pnpm test` no
+  encuentra `onnxruntime-web` ni `vitest`; GREEN: 128 tests en 5 ficheros,
+  `pnpm build` en verde. Commit: el primero con `feat(monorepo)` (el hash va
+  en el siguiente commit, para no reescribir este).
+
+## Siguiente paso
+
+P2.

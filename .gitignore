@@ -1,0 +1,25 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+.DS_Store
+
+# Datos locales: ajustes con la clave de Anthropic, registro de clientes y
+# registro de envíos. Nunca al repositorio.
+/data/
+# Por si alguien arranca el servidor desde otra carpeta.
+**/data/settings.json
+**/data/clients.json
+**/data/send-log.jsonl
+
+# Listas de clientes de verdad: PII.
+*.csv
+!**/fixtures/**/*.csv
+*.xls
+*.xlsx
+*.zip
+
+.playwright-mcp/
+.vite/
+coverage/

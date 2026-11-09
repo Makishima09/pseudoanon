@@ -1,0 +1,9 @@
+{
+  // Raíz del build por proyectos: `tsc --build` compila todo en orden de
+  // dependencias. La interfaz web se compila aparte con Vite.
+  "files": [],
+  "references": [
+    { "path": "packages/pseudonymizer" },
+    { "path": "packages/name-detector" }
+  ]
+}
