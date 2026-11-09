@@ -459,7 +459,7 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   previa enseñan «—» (no un hueco de carga), cifras alineadas a la derecha
   en la tabla, «Tapar también» con su ancho y búsqueda más corta en el
   móvil. README al día con los nombres nuevos. Tests: 330, `pnpm build` en
-  verde. Commit HASH_PENDIENTE.
+  verde. Commit `ad30922`.
 
 ## Siguiente paso
 
