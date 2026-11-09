@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6; P7 (factura real del propietario) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 y P7 (factura real del propietario) hechos y subidos (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -137,7 +137,7 @@ la «oficina virtual» y la imagen de la cajita.
     `/api/status` sin token no dice si hay clave ni el modelo; el envío exige
     `expectedPrompt`.
 
-- [ ] P7. Lo que dejó salir una factura real (en inglés, con datos
+- [x] P7. Lo que dejó salir una factura real (en inglés, con datos
   españoles); un commit por punto:
   - [x] 1. Caracteres raros del PDF (espacios finos o duros, rayas,
     glifos privados) normalizados en un único sitio tras extraer, y
@@ -385,11 +385,11 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   detector) y vuelta exacta; las empresas sin forma jurídica y sin registrar
   salen (23 y 5) y se cuentan aparte como límite conocido. Las evaluaciones
   anteriores siguen en 0 (5.168 y 512 marcadores). 313 tests. Commit
-  HASH_PENDIENTE.
+  `140936d`.
 
 ## Siguiente paso
 
-Revisión del propietario y push. Pendiente de probar con medios reales: un
-envío con una clave de Anthropic de verdad (los tests usan un cliente falso)
-y el modo red desde otro equipo de la oficina con su navegador (aviso del
-certificado y comprobación de la huella).
+Volver a probar con la factura real del propietario. Pendiente de probar con
+medios reales: un envío con una clave de Anthropic de verdad (los tests usan
+un cliente falso) y el modo red desde otro equipo de la oficina con su
+navegador (aviso del certificado y comprobación de la huella).
