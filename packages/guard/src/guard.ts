@@ -10,6 +10,7 @@ import {
   type PseudonymizationSession,
   type Pseudonymizer,
 } from "@pseudoanon/pseudonymizer";
+import { findPostalAddresses } from "./addresses.js";
 import { assertDetectedRemoved, entitiesFromDetections, normaliseText } from "./detected-names.js";
 import { SYSTEM_PROMPT } from "./notices.js";
 
@@ -387,7 +388,11 @@ export const createGuard = (options: GuardOptions): Guard => {
       // Con forma de DNI o NIE aunque la letra no cuadre: no se pueden desmarcar.
       const shapeValues = [...new Set([...taxIdShapes(text), ...taxIdShapes(instruction)])];
       const shapes = new Set(shapeValues);
-      const extra = [...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })), ...manualEntities, ...detected];
+      // Código postal y población: dirección, la marque o no el detector.
+      const postal = [...findPostalAddresses(text), ...findPostalAddresses(instruction)]
+        .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
+        .filter(keep);
+      const extra = [...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })), ...manualEntities, ...detected, ...postal];
       const base = pseudonymizerFor(options.knownEntities());
       const session = base.createSession({ extraEntities: extra });
       const masked = session.mask(text);

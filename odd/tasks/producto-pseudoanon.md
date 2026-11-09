@@ -142,7 +142,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 1. Caracteres raros del PDF (espacios finos o duros, rayas,
     glifos privados) normalizados en un único sitio tras extraer, y
     teléfonos internacionales («+1 415 555 0199») tapados.
-  - [ ] 2. Direcciones con código postal: el tramo del detector se alarga
+  - [x] 2. Direcciones con código postal: el tramo del detector se alarga
     por las palabras con mayúscula de la misma línea, y una regla propia
     (5 cifras y palabras con mayúscula hasta el final de la línea).
   - [ ] 3. Empresas con forma jurídica (S.L., SL, S.A., Ltd, GmbH…) que no
@@ -335,7 +335,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   espacio fino del PDF. RED: `normalize.test.ts` sin módulo, el teléfono con
   espacios finos sin encontrar en `rules.test.ts`, el texto extraído con rayas
   raras en `extract.test.ts` y la vista previa sin texto normalizado en
-  `api.test.ts`. GREEN: 294 tests. Commit HASH_PENDIENTE.
+  `api.test.ts`. GREEN: 294 tests. Commit `b4609a7`.
+- 09/11/2026, P7 punto 2: `packages/guard/src/addresses.ts`. Un tramo de
+  dirección del detector que lleva un código postal se alarga por las
+  palabras con mayúscula de la misma línea (con partículas, comas y
+  paréntesis entre medias), y un código postal de 5 cifras seguido de
+  palabras con mayúscula hasta el final de la línea es una dirección aunque
+  el detector no la marque. Las dos formas se juntan en un solo marcador y la
+  vuelta sigue siendo exacta (la comprueba el guardián en cada petición).
+  RED: `addresses.test.ts` sin módulo y 2 tests de `guard.test.ts` («94103
+  San Francisco Cádiz» salía como «{{ADDRESS_1}} Francisco Cádiz»; «41001
+  Sevilla Este» sin detector, tal cual). GREEN: 301 tests. Límite: tapa de
+  más (un número de 5 cifras seguido de palabras con mayúscula). Commit
+  HASH_PENDIENTE.
 
 ## Siguiente paso
 

@@ -6,6 +6,7 @@ import {
   type FindingKind,
   type KnownEntity,
 } from "@pseudoanon/pseudonymizer";
+import { extendAddressEnd } from "./addresses.js";
 
 /*
  * Adaptado de `model-guard` (email-legaltech): sin el propietario ni el
@@ -146,9 +147,11 @@ export const entitiesFromDetections = (
     const id = `${entity.kind} ${entity.capitalizedOnly === true ? "C" : "-"} ${entity.value}`;
     if (!out.has(id)) out.set(id, entity);
   };
-  for (const span of spans) {
-    assertSpan(text, span);
-    if (span.score < MIN_DETECTION_SCORE) continue;
+  for (const detected of spans) {
+    assertSpan(text, detected);
+    if (detected.score < MIN_DETECTION_SCORE) continue;
+    // Una dirección cortada tras su código postal se alarga hasta el final de la población.
+    const span = detected.kind === "address" ? { ...detected, end: extendAddressEnd(text, detected.start, detected.end) } : detected;
     const words = wordsIn(text, span.start, span.end);
     // Una palabra suelta pide más confianza. Un trozo de una palabra que queda
     // suelto porque una palabra protegida partió el nombre, no: el detector

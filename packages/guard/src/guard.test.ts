@@ -152,6 +152,30 @@ describe("preview: lo que saldría, sin llamar a nadie", () => {
     expect(marks.every((m) => !m.removable && m.source === "rule")).toBe(true);
   });
 
+  it("una dirección con código postal se tapa entera aunque el detector solo marque el principio, y vuelve exacta", async () => {
+    const text = "Bill to: Calle Inventada 7\n94103 San Francisco Cádiz\nTotal: 1.250,00 €";
+    const { guard, sent } = guardWith({
+      detector: {
+        detect: async (t: string) => {
+          const i = t.indexOf("94103 San");
+          return i < 0 ? [] : [{ kind: "address", start: i, end: i + "94103 San".length, score: 0.9 }];
+        },
+      },
+    });
+    const preview = await guard.preview({ text });
+    expect(preview.masked).not.toMatch(/94103|Francisco|Cádiz/);
+    expect(preview.masked).toContain("Total: 1.250,00 €");
+    const result = await guard.send({ ...SEND, text }, KEY);
+    expect(result.answer).toContain(text);
+    expect(JSON.stringify(sent[0]?.params)).not.toMatch(/Francisco|Cádiz/);
+  });
+
+  it("sin detector, la regla del código postal también la tapa", async () => {
+    const { guard } = guardWith({ detector: { detect: async () => [] } });
+    const preview = await guard.preview({ text: "Envío a 41001 Sevilla Este, mañana." });
+    expect(preview.masked).toBe("Envío a {{ADDRESS_1}}, mañana.");
+  });
+
   it("también tapa la instrucción, con la misma sesión", async () => {
     const { guard } = guardWith();
     const preview = await guard.preview({ text: TEXT, instruction: "Escribe a Leocadio Quimera un resumen." });
