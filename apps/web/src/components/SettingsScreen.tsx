@@ -69,7 +69,6 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
   if (settings === null) {
     return (
       <div className="page">
-        <h1 className="page__title">Ajustes</h1>
         {message !== null ? <Notice tone={message.tone}>{message.text}</Notice> : <p className="muted">Cargando…</p>}
       </div>
     );
@@ -77,7 +76,6 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
 
   return (
     <div className="page">
-      <h1 className="page__title">Ajustes</h1>
       <p className="page__lead">Se guardan solo en este equipo, en la carpeta «data» de pseudoanon.</p>
       {message !== null && <Notice tone={message.tone}>{message.text}</Notice>}
 

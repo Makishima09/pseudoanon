@@ -85,7 +85,6 @@ export const ClientsScreen = ({ onAuthError }: { onAuthError: (e: unknown) => vo
 
   return (
     <div className="page">
-      <h1 className="page__title">Clientes</h1>
       <p className="page__lead">
         Lo que está aquí se tapa siempre, aunque el detector no lo reconozca: el nombre o la razón social, sus alias, el NIF, el
         correo y el teléfono. Se guarda solo en este equipo.

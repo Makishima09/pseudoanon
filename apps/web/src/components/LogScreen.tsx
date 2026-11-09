@@ -39,7 +39,6 @@ export const LogScreen = ({ onAuthError }: { onAuthError: (e: unknown) => void }
 
   return (
     <div className="page">
-      <h1 className="page__title">Registro de envíos</h1>
       <p className="page__lead">
         Qué salió hacia la IA, cuándo y con qué modelo, tal como salió: con los datos tapados. Se apunta antes de enviar (si no
         se puede apuntar, no se envía) y luego se completa con el resultado. El original no se guarda nunca.

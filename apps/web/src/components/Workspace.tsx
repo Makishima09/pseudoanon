@@ -165,7 +165,6 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
 
   return (
     <div className="workspace">
-      <h1 className="visually-hidden">Documento</h1>
       <div className="workspace__compare">
         <OriginalPanel
           view={view}

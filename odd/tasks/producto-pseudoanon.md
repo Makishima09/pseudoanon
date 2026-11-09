@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 y P7 (factura real del propietario) hechos y subidos (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 y P7 subidos; P8 (interfaz de producto profesional) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -151,6 +151,24 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 4. Los casos anteriores, con datos ficticios, en la evaluación de
     fugas.
   - [x] 5. «Guardar en el registro» junto a «Tapar también».
+
+- [ ] P8. Interfaz de producto profesional (solo presentación: ni la API ni
+  la lógica de tapar cambian); un commit por paso:
+  - [x] 1. Marco: barra lateral fija con la marca (escudo en SVG), menú con
+    iconos, bloque de entorno (procesado en este equipo, red, modelo, clave)
+    y barra superior con título y miga de pan; grises pizarra con un acento
+    azul marino; rejilla de 8 px; se pliega a iconos por debajo de 1100 px y
+    es un cajón en el móvil.
+  - [ ] 2. Área de trabajo: contadores, pasos, leyenda de tipos, tarjetas
+    con acciones a la derecha y el mensaje de confianza; se mantiene el
+    movimiento de «Ver lo que sale».
+  - [ ] 3. Clientes e Historial como tablas de datos: cabecera fija,
+    búsqueda, filtro por tipo, recuento, paginación, estados vacíos,
+    confirmación al borrar y cajón de detalle del envío (solo lo tapado).
+  - [ ] 4. Ajustes por secciones con ayudas, validación en línea y avisos
+    flotantes.
+  - [ ] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
+    desplazamiento lateral; capturas en el scratchpad.
 
 ## Criterios de aceptación
 
@@ -386,6 +404,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   salen (23 y 5) y se cuentan aparte como límite conocido. Las evaluaciones
   anteriores siguen en 0 (5.168 y 512 marcadores). 313 tests. Commit
   `140936d`.
+- 09/11/2026, P8 paso 1 (marco): barra lateral fija con la marca (escudo
+  con candado en SVG propio), «pseudoanon» y «Protección de datos para IA»,
+  menú con iconos de trazo dibujados aquí (Área de trabajo, Clientes,
+  Historial de envíos, Ajustes) y bloque de entorno con puntos de estado
+  (procesado en este equipo, red, modelo y clave, sacados de `/api/status` y
+  `/api/settings` sin tocar la API). Barra superior fija con miga de pan,
+  título y el mensaje de confianza. Tokens de diseño: grises pizarra, un
+  acento azul marino, rejilla de 8 px, radios de 6-8 px, bordes finos, cifras
+  tabulares y fuentes del sistema (Inter si está instalada; nada de fuera).
+  Por debajo de 1100 px la barra se queda en iconos; por debajo de 760 px es
+  un cajón (`<dialog>`, con foco atrapado y Esc). Avisos flotantes listos
+  para los pasos siguientes. RED: `lib/shell.test.ts` sin módulo. GREEN: 316
+  tests, `pnpm build` en verde. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 
