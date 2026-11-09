@@ -447,7 +447,8 @@ details summary { cursor: pointer; color: var(--accent-text); font-weight: 550; 
 .table td, .table th { height: 44px; }
 .table__primary { font-weight: 550; }
 .table__num { text-align: right; }
-.table th.table__num { text-align: right; }
+.table th.table__num, .table td.table__num { text-align: right; }
+.kpi__empty { color: var(--text-subtle); font-weight: 500; }
 .table__actions { width: 1%; white-space: nowrap; text-align: right; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 .skeleton--cell { display: block; height: 12px; width: 70%; }

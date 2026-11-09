@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 y P7 subidos; P8 (interfaz de producto profesional) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6, P7 y P8 (interfaz de producto profesional) hechos y subidos (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -152,7 +152,7 @@ la «oficina virtual» y la imagen de la cajita.
     fugas.
   - [x] 5. «Guardar en el registro» junto a «Tapar también».
 
-- [ ] P8. Interfaz de producto profesional (solo presentación: ni la API ni
+- [x] P8. Interfaz de producto profesional (solo presentación: ni la API ni
   la lógica de tapar cambian); un commit por paso:
   - [x] 1. Marco: barra lateral fija con la marca (escudo en SVG), menú con
     iconos, bloque de entorno (procesado en este equipo, red, modelo, clave)
@@ -167,7 +167,7 @@ la «oficina virtual» y la imagen de la cajita.
     confirmación al borrar y cajón de detalle del envío (solo lo tapado).
   - [x] 4. Ajustes por secciones con ayudas, validación en línea y avisos
     flotantes.
-  - [ ] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
+  - [x] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
     desplazamiento lateral; capturas en el scratchpad.
 
 ## Criterios de aceptación
@@ -449,7 +449,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   flotantes al guardar, huella del certificado en Red y el código generado
   una sola vez con botón de copiar. La pantalla de acceso desde otro equipo
   lleva la marca. RED: `lib/settings.test.ts` sin módulo. GREEN: 330 tests.
-  Commit HASH_PENDIENTE.
+  Commit `2629e13`.
+- 09/11/2026, P8 paso 5 (comprobación y retoques): con Chrome sin ventana
+  sobre el servidor compilado (puerto 4395, `PSEUDOANON_NO_OPEN=1`, parado
+  después) y datos ficticios (una factura, cinco clientes, tres envíos en el
+  historial), capturas de cada pantalla a 1440 y 390 px (y a 1024 px, con la
+  barra en iconos) en `scratchpad/ui-p8/`: sin errores en la consola y sin
+  desplazamiento lateral en ninguna. Retoques: los contadores sin vista
+  previa enseñan «—» (no un hueco de carga), cifras alineadas a la derecha
+  en la tabla, «Tapar también» con su ancho y búsqueda más corta en el
+  móvil. README al día con los nombres nuevos. Tests: 330, `pnpm build` en
+  verde. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

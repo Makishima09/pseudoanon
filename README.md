@@ -19,7 +19,9 @@ con nóminas, contratos, escrituras, informes y correos de sus clientes.
 
 ## Lo que ve la persona
 
-La pantalla principal tiene tres partes:
+El **área de trabajo** enseña arriba los contadores (datos detectados, datos
+tapados, clientes en registro y envíos de hoy), los pasos y la leyenda de los
+tipos de dato, y luego tres partes:
 
 1. **Original.** El texto, con cada dato detectado resaltado por tipo
    (personas, empresas, DNI/NIE/NIF/CIF, n.º de la Seguridad Social, IBAN,
@@ -33,10 +35,12 @@ La pantalla principal tiene tres partes:
 3. **Respuesta.** La instrucción («resume», «redacta», «revisa»…) y la
    respuesta de la IA con los datos restaurados y resaltados.
 
-Además: el **registro de clientes** (se importa un CSV y se tapa siempre lo que
-hay en él), los **ajustes** (clave de Anthropic, modelo, red) y el **registro
-de envíos**, que guarda qué salió, cuándo y con qué modelo, ya tapado, para
-poder demostrarlo.
+Además: **Clientes** (el registro: se importa un CSV y se tapa siempre lo que
+hay en él), **Historial de envíos** (qué salió, cuándo y con qué modelo, ya
+tapado, para poder demostrarlo, con el detalle de cada envío) y **Ajustes**
+(conexión con la IA, red de la oficina y seguridad). La barra lateral resume
+el entorno: procesado en este equipo, red, modelo y si hay clave. Se adapta a
+pantallas pequeñas y no carga nada de internet (fuentes del sistema).
 
 ## Por qué fiarse
 

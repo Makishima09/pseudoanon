@@ -25,7 +25,14 @@ export const KpiStrip = ({ kpis }: { kpis: Kpis }) => (
           </div>
           {/* Mismo alto con y sin dato: la página no salta al cargar. */}
           <p className="kpi__value" aria-live="polite">
-            {value === null ? <span className="skeleton kpi__skeleton" aria-label="Sin datos todavía" /> : format(value)}
+            {value !== null ? (
+              format(value)
+            ) : k.key === "detected" || k.key === "masked" ? (
+              // Sin vista previa todavía: no está cargando, es que no hay documento.
+              <span className="kpi__empty" aria-label="Sin vista previa">—</span>
+            ) : (
+              <span className="skeleton kpi__skeleton" aria-label="Cargando" />
+            )}
           </p>
           <p className="kpi__help">{k.help}</p>
         </li>
