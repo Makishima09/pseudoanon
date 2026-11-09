@@ -1,7 +1,8 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
-import { categoryLabel, segmentByMarks, selectionMark } from "../lib/text.js";
+import { selectionMark } from "../lib/text.js";
 import type { ManualKind, ManualMark, Mark, Preview } from "../types.js";
 import { Icon } from "./Icon.js";
+import { MarkedDocument } from "./MarkedDocument.js";
 import { Notice } from "./Notice.js";
 
 type Props = {
@@ -36,12 +37,6 @@ const KINDS: { value: ManualKind; label: string }[] = [
   { value: "other", label: "Otro dato" },
 ];
 
-const SOURCE_HINT: Record<Mark["source"], string> = {
-  rule: "identificador con su dígito de control, o correo o teléfono: siempre se tapa",
-  registry: "está en el registro de clientes: siempre se tapa",
-  detected: "lo ha encontrado el detector de nombres; pulsa para dejarlo a la vista",
-  manual: "lo has marcado tú; pulsa para quitar la marca",
-};
 
 export const OriginalPanel = (props: Props) => {
   const { view, draft, preview } = props;
@@ -175,31 +170,16 @@ export const OriginalPanel = (props: Props) => {
       ) : (
         <div className="panel__body">
           <p className="muted small">
-            Cada color es un tipo de dato. Pulsa un nombre detectado para dejarlo a la vista, o selecciona una palabra para taparla.
+            Cada color es un tipo de dato. Pasa por encima o pulsa un dato para ver cómo se encontró; selecciona una palabra para taparla.
           </p>
-          <div
-            ref={textRef}
-            className="doc"
-            onMouseUp={captureSelection}
-            onKeyUp={captureSelection}
-            aria-busy={props.busy}
-          >
-            {segmentByMarks(draft, preview?.marks ?? []).map((seg, i) => {
-              const mark = seg.mark;
-              if (mark === undefined) return <span key={i}>{seg.text}</span>;
-              const label = `${categoryLabel(mark.category, 1)}: ${SOURCE_HINT[mark.source]}`;
-              return mark.removable ? (
-                <button key={i} type="button" className={`hl cat-${mark.category} hl--button`} title={label} aria-label={`${seg.text} (${label})`} onClick={() => props.onToggleMark(mark)}>
-                  {seg.text}
-                </button>
-              ) : (
-                <mark key={i} className={`hl cat-${mark.category}`} title={label}>
-                  {seg.text}
-                  <span className="visually-hidden"> ({categoryLabel(mark.category, 1)})</span>
-                </mark>
-              );
-            })}
-          </div>
+          <MarkedDocument
+            text={draft}
+            marks={preview?.marks ?? []}
+            busy={props.busy}
+            onUnmark={props.onToggleMark}
+            onSelection={captureSelection}
+            textRef={textRef}
+          />
 
           <div className="marker" role="group" aria-label="Tapar a mano">
             <label className="field field--inline">

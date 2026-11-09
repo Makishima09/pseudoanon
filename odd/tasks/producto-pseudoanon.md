@@ -181,7 +181,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 2. Cada dato tapado lleva cómo se encontró (regla y motivo,
     registro, etiqueta, IA local con su confianza, marca manual), del
     guardián a la interfaz; nunca sale hacia la IA.
-  - [ ] 3. En la interfaz: ventana al pasar, enfocar o pulsar cada dato del
+  - [x] 3. En la interfaz: ventana al pasar, enfocar o pulsar cada dato del
     original; sección «Cómo se ha detectado» con tabla, recuento por método
     y el orden; explicación del proceso en cuatro pasos.
   - [ ] 4. Tipo por defecto de la marca manual: «Empresa» si parece una
@@ -507,7 +507,22 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   local: lo que sale hacia la IA y el registro de envíos llevan solo el
   texto tapado (comprobado en el guardián y en la API). RED: el test de
   `guard.test.ts` de métodos y motivos (las marcas no llevaban `method`).
-  GREEN: 343 tests. Commit HASH_PENDIENTE.
+  GREEN: 343 tests. Commit `6a29b87`.
+- 09-10/11/2026, P9 paso 3 (interfaz): cada dato del original es un botón;
+  al pasar por encima o llegar con el teclado aparece una ventanita con el
+  tipo, el marcador, cómo se encontró y el motivo, y «Dejar a la vista» o
+  «Quitar la marca» si se puede (si no, «se tapa siempre»). Pulsar o Intro la
+  fija y lleva el foco dentro; Esc la cierra y devuelve el foco al dato.
+  Sección «Cómo se ha detectado» con una fila por dato (valor, solo aquí;
+  tipo; marcador; método como distintivo; motivo), el recuento por método y
+  la frase del orden; y, junto a los pasos, el proceso en cuatro pasos
+  (reglas, registro, etiquetas, IA local). Sin movimiento nuevo. Arreglo en
+  el guardián (`1f41378`): el registro solo explica un dato si lo tapa
+  entero. RED: `lib/detection.test.ts` sin módulo y, del arreglo, el test de
+  `guard.test.ts` que daba «registro» para «Quimera Logística Supuesta».
+  GREEN: 347 tests. Comprobado con Chrome sin ventana (foco dentro de la
+  ventanita, Esc vuelve al dato, sin errores, sin desplazamiento lateral).
+  Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

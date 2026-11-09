@@ -2,6 +2,8 @@
 
 export type MarkSource = "rule" | "registry" | "detected" | "manual";
 
+export type MarkMethod = "rule" | "registry" | "label" | "detector" | "manual";
+
 export interface Mark {
   start: number;
   end: number;
@@ -10,6 +12,11 @@ export interface Mark {
   placeholder: string;
   source: MarkSource;
   removable: boolean;
+  /** Cómo se encontró: solo se enseña aquí, nunca sale hacia la IA. */
+  method: MarkMethod;
+  reason: string;
+  label?: string;
+  confidence?: number;
 }
 
 export interface Preview {

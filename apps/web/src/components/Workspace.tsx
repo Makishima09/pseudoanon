@@ -5,6 +5,7 @@ import type { Client, LogEntry, ManualKind, ManualMark, Mark, Preview, SendResul
 import { OriginalPanel } from "./OriginalPanel.js";
 import { OutgoingPanel } from "./OutgoingPanel.js";
 import { ResponsePanel } from "./ResponsePanel.js";
+import { DetectionSection, Pipeline } from "./DetectionSection.js";
 import { KpiStrip, Legend, Stepper } from "./WorkspaceOverview.js";
 
 /*
@@ -200,6 +201,7 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
       <div className="workspace__bar">
         <Stepper steps={steps({ reviewing: view === "review", hasResult: result !== null })} />
         <Legend />
+        <Pipeline />
       </div>
       <div className="workspace__compare">
         <OriginalPanel
@@ -230,6 +232,7 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
         />
         <OutgoingPanel preview={view === "review" ? preview : null} busy={previewBusy} morph={morph} />
       </div>
+      {view === "review" && preview !== null && <DetectionSection marks={preview.marks} />}
       <ResponsePanel
         instruction={instruction}
         onInstructionChange={setInstruction}
