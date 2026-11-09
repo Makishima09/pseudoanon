@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiFailure } from "../api.js";
+import { BrandMark } from "./Icon.js";
 import { Notice } from "./Notice.js";
 
 /** En modo red, desde otro equipo de la oficina: el código de acceso. */
@@ -23,8 +24,9 @@ export const LoginScreen = ({ onDone }: { onDone: () => void }) => {
   };
 
   return (
-    <main className="shell shell--center">
-      <form className="card login" onSubmit={(e) => void submit(e)}>
+    <main className="center-page">
+      <form className="login" onSubmit={(e) => void submit(e)}>
+        <BrandMark size={40} />
         <h1 className="login__title">pseudoanon</h1>
         <p className="muted">Este equipo está en la red de la oficina. Escribe el código de acceso que se puso en Ajustes.</p>
         <label className="field">

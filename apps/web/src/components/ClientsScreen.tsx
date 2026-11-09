@@ -120,7 +120,7 @@ export const ClientsScreen = ({ onAuthError }: { onAuthError: (e: unknown) => vo
           </div>
         </div>
         <div className="toolbar">
-          <SearchBox value={query} onChange={setQuery} label="Buscar clientes" placeholder="Buscar por nombre, NIF, correo, teléfono o alias" />
+          <SearchBox value={query} onChange={setQuery} label="Buscar clientes" placeholder="Buscar por nombre, NIF o correo" />
           <label className="field field--inline">
             <span className="field__label">Tipo</span>
             <select value={kind} onChange={(e) => setKind(e.target.value as ClientKindFilter)}>

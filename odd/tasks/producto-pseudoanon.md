@@ -165,7 +165,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 3. Clientes e Historial como tablas de datos: cabecera fija,
     búsqueda, filtro por tipo, recuento, paginación, estados vacíos,
     confirmación al borrar y cajón de detalle del envío (solo lo tapado).
-  - [ ] 4. Ajustes por secciones con ayudas, validación en línea y avisos
+  - [x] 4. Ajustes por secciones con ayudas, validación en línea y avisos
     flotantes.
   - [ ] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
     desplazamiento lateral; capturas en el scratchpad.
@@ -439,7 +439,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   texto tapado (o «No salió nada» si se bloqueó). En el móvil, cada fila es
   una ficha. El tipo de cliente que se enseña sale del tipo guardado o de
   las mismas pistas que usa el registro (solo presentación). RED:
-  `lib/tables.test.ts` sin módulo. GREEN: 327 tests. Commit HASH_PENDIENTE.
+  `lib/tables.test.ts` sin módulo. GREEN: 327 tests. Commit `a770bb3`.
+- 09/11/2026, P8 paso 4 (ajustes): tres secciones, Conexión con la IA, Red
+  de la oficina y Seguridad, con la explicación a la izquierda y el
+  formulario a la derecha; estado con punto (clave configurada, código
+  puesto), ayudas bajo cada campo, validación en línea con las mismas
+  reglas que el servidor (clave sin espacios, modelo sin espacios, código de
+  al menos 10 caracteres, red de la oficina solo con código), avisos
+  flotantes al guardar, huella del certificado en Red y el código generado
+  una sola vez con botón de copiar. La pantalla de acceso desde otro equipo
+  lleva la marca. RED: `lib/settings.test.ts` sin módulo. GREEN: 330 tests.
+  Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 
