@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP hecho; ronda de correcciones de la verificación (P6) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP hecho y correcciones de la verificación (P6) aplicadas (09/11/2026); pendiente de revisión y push. Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -115,7 +115,7 @@ la «oficina virtual» y la imagen de la cajita.
   - README de venta y técnico, con los límites dichos claramente;
   - una evaluación de fugas con datos ficticios.
 
-- [ ] P6. Correcciones de la verificación independiente (una ronda, un
+- [x] P6. Correcciones de la verificación independiente (una ronda, un
   commit por punto):
   - [x] W1. Código de acceso: límite global de fallos con bloqueo
     exponencial además del de cada IP, mapa de intentos acotado, código de
@@ -307,9 +307,11 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   (los DNI de 7 cifras), corregido. GREEN: 285 tests en 20 ficheros;
   evaluación con 0 fugas (5.168 marcadores en 200 documentos; 512 en 20 con
   el detector). Prueba a mano de la interfaz con Chrome sin ventana (puerto
-  4398, parado después): sin errores. Commit HASH_PENDIENTE.
+  4398, parado después): sin errores. Commit `cfaa987`.
 
 ## Siguiente paso
 
-Revisión del propietario, push y una prueba con una clave de Anthropic de
-verdad (los tests usan un cliente falso: el envío real no se ha probado).
+Revisión del propietario y push. Pendiente de probar con medios reales: un
+envío con una clave de Anthropic de verdad (los tests usan un cliente falso)
+y el modo red desde otro equipo de la oficina con su navegador (aviso del
+certificado y comprobación de la huella).
