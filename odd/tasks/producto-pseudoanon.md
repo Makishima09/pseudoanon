@@ -108,7 +108,7 @@ la «oficina virtual» y la imagen de la cajita.
   - registro de clientes (importar CSV, listar, borrar);
   - ajustes, envío a la IA y registro de envíos;
   - código de acceso y comprobación de origen.
-- [ ] P4. Interfaz web: la pantalla de tres partes, con marcar y desmarcar,
+- [x] P4. Interfaz web: la pantalla de tres partes, con marcar y desmarcar,
   y las pantallas de registro de clientes, ajustes y registro de envíos.
 - [ ] P5. Cierre:
   - una orden para arrancar (`pnpm start`) y la guía para la cajita;
@@ -175,8 +175,30 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   servidor compilado: estado, sesión, vista previa y rechazo de otro host.
   Hallazgo: el detector no marca nombres poco corrientes («Leocadio Quimera
   Prado») y sí los habituales («María Pérez Gómez»); por eso la marca manual
-  y el registro importan. El hash va en el commit de P4.
+  y el registro importan. Commit `de64495`.
+- 09/11/2026, P4 (escritor delegado): `apps/web` con Vite + React, sin
+  librerías de interfaz. Pantalla principal en tres partes: original con lo
+  detectado resaltado por tipo (lo detectado o marcado a mano se puede
+  desmarcar pulsándolo; se tapa a mano seleccionando o escribiendo), «Lo que
+  sale a la IA» con el texto exacto, la instrucción tal como sale y el
+  recuento por tipo, y la respuesta con lo restaurado resaltado. El envío
+  lleva el texto de la vista previa y el servidor se niega si ya no coincide.
+  Un único movimiento: al pulsar «Ver lo que sale», cada dato se convierte en
+  su marcador (nada con «reducir movimiento»). Pantallas de clientes (CSV en
+  UTF-8 o Windows-1252, buscar, borrar uno o todos), ajustes (clave, modelo,
+  red con código) y registro de envíos. Fuentes del sistema (nada se carga
+  de fuera), CSP estricta, foco visible, etiquetas y avisos con `role`.
+  `pnpm build` compila ya también la interfaz. RED: `api.test.ts` y
+  `lib/text.test.ts` fallaban (`Cannot find module './api.js'` y
+  `'./text.js'`); GREEN: 251 tests en 18 ficheros (más uno que comprueba que
+  la interfaz nunca dice «anónimo»), `pnpm build` en verde. Prueba a mano
+  con Chrome sin ventana por CDP sobre el servidor compilado: vista previa con
+  8 datos tapados, movimiento, desmarcar «María Pérez Gómez», tapar a mano,
+  instrucción tapada, envío desactivado sin clave, las otras pantallas, móvil
+  de 390 px sin desplazamiento lateral y sin errores en la consola. Ojo: un
+  test de rendimiento copiado del seudonimizador (2 s de reloj) falló una vez
+  con el equipo cargado y pasó al repetir. El hash va en el commit de P5.
 
 ## Siguiente paso
 
-P4.
+P5.

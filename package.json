@@ -9,9 +9,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build && pnpm --filter @pseudoanon/web build",
     "typecheck": "tsc --build --dry",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "pnpm build && node apps/server/dist/main.js"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

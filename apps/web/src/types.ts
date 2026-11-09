@@ -1,0 +1,80 @@
+/* Lo que devuelve la API local (ver `packages/guard` y `apps/server`). */
+
+export type MarkSource = "rule" | "registry" | "detected" | "manual";
+
+export interface Mark {
+  start: number;
+  end: number;
+  value: string;
+  category: string;
+  placeholder: string;
+  source: MarkSource;
+  removable: boolean;
+}
+
+export interface Preview {
+  masked: string;
+  maskedInstruction: string;
+  prompt: string;
+  marks: Mark[];
+  counts: Record<string, number>;
+}
+
+export interface RestoredMark {
+  start: number;
+  end: number;
+  value: string;
+  category: string;
+}
+
+export interface SendResult {
+  model: string;
+  prompt: string;
+  answer: string;
+  restoredMarks: RestoredMark[];
+  unresolved: string[];
+  stopReason: string | null;
+}
+
+export type ManualKind = "person" | "organization" | "address" | "other";
+
+export interface ManualMark {
+  value: string;
+  kind: ManualKind;
+}
+
+export interface Status {
+  mode: "local" | "lan";
+  needsCode: boolean;
+  hasApiKey: boolean;
+  model: string;
+}
+
+export interface PublicSettings {
+  model: string;
+  networkMode: "local" | "lan";
+  hasApiKey: boolean;
+  apiKeyHint: string | null;
+  hasAccessCode: boolean;
+  restartRequired?: boolean;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  taxId: string;
+  email: string;
+  phone: string;
+  aliases: string[];
+}
+
+export interface LogEntry {
+  id: string;
+  at: string;
+  status: "sent" | "error" | "blocked";
+  model?: string;
+  prompt?: string;
+  counts?: Record<string, number>;
+  reason?: string;
+  httpStatus?: number;
+}

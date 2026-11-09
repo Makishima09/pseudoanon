@@ -156,6 +156,8 @@ describe("un único punto de salida hacia la IA", () => {
     expect(files).toContain(`${GUARD_DIR}/guard.ts`);
     expect(files).toContain("packages/pseudonymizer/src/pseudonymizer.ts");
     expect(files).toContain("packages/name-detector/src/rampart-edge.ts");
+    // Y las excepciones existen: si se mueven, la regla dejaría de vigilar el sitio correcto.
+    for (const file of [HTTP_SERVER, OPEN_BROWSER, LOCAL_URL, WEB_API, "apps/web/src/App.tsx"]) expect(files).toContain(file);
   });
 
   it("el comprobador reconoce las formas de saltarse el punto único", () => {

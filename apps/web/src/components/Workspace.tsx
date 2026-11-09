@@ -1,0 +1,184 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiFailure } from "../api.js";
+import type { ManualKind, ManualMark, Mark, Preview, SendResult } from "../types.js";
+import { OriginalPanel } from "./OriginalPanel.js";
+import { OutgoingPanel } from "./OutgoingPanel.js";
+import { ResponsePanel } from "./ResponsePanel.js";
+
+/*
+ * La pantalla principal, en tres partes: el original con lo detectado, lo que
+ * sale a la IA (exactamente) y la respuesta con los datos de vuelta.
+ *
+ * Lo que se envía es lo que enseña la segunda parte: el envío lleva el texto
+ * de la vista previa y el servidor se niega si lo que saldría ya no es eso.
+ */
+
+type Props = { hasApiKey: boolean; goToSettings: () => void; onAuthError: (e: unknown) => void };
+
+const messageOf = (e: unknown): string => (e instanceof ApiFailure ? e.message : "Ha fallado algo inesperado. No se ha enviado nada.");
+
+export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
+  const [draft, setDraft] = useState("");
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [view, setView] = useState<"edit" | "review">("edit");
+  const [manual, setManual] = useState<ManualMark[]>([]);
+  const [ignored, setIgnored] = useState<string[]>([]);
+  const [instruction, setInstruction] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [morph, setMorph] = useState(0);
+  const [result, setResult] = useState<SendResult | null>(null);
+  const [sendBusy, setSendBusy] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const latest = useRef(0);
+  // Lo que pidió la última vista previa: así los efectos de abajo solo la rehacen si algo cambió.
+  const lastMarks = useRef("");
+  const lastInstruction = useRef("");
+
+  const input = useMemo(() => ({ text: draft, instruction, manual, ignored }), [draft, instruction, manual, ignored]);
+  const inputKey = useMemo(() => JSON.stringify(input), [input]);
+
+  const runPreview = useCallback(
+    async (options: { morph?: boolean } = {}) => {
+      const id = ++latest.current;
+      lastMarks.current = JSON.stringify([input.manual, input.ignored]);
+      lastInstruction.current = input.instruction;
+      setPreviewBusy(true);
+      setPreviewError(null);
+      try {
+        const next = await api.request<Preview>("POST", "/api/preview", input);
+        if (id !== latest.current) return;
+        setPreview(next);
+        setPreviewKey(inputKey);
+        setView("review");
+        if (options.morph === true) setMorph((n) => n + 1);
+      } catch (e) {
+        if (id !== latest.current) return;
+        onAuthError(e);
+        setPreview(null);
+        setPreviewKey(null);
+        setPreviewError(messageOf(e));
+      } finally {
+        if (id === latest.current) setPreviewBusy(false);
+      }
+    },
+    [input, inputKey, onAuthError],
+  );
+
+  // Marcar, desmarcar o cambiar la instrucción rehace la vista previa (la instrucción, con una pausa).
+  const marksKey = JSON.stringify([manual, ignored]);
+  useEffect(() => {
+    if (view !== "review" || marksKey === lastMarks.current) return;
+    void runPreview();
+  }, [marksKey, view, runPreview]);
+
+  useEffect(() => {
+    if (view !== "review" || instruction === lastInstruction.current) return;
+    const timer = window.setTimeout(() => void runPreview(), 700);
+    return () => window.clearTimeout(timer);
+  }, [instruction, view, runPreview]);
+
+  const edit = () => {
+    latest.current++;
+    setView("edit");
+    setPreview(null);
+    setPreviewKey(null);
+    setPreviewBusy(false);
+    setResult(null);
+    setSendError(null);
+  };
+
+  const upload = async (file: File) => {
+    setUploadBusy(true);
+    setUploadError(null);
+    try {
+      const { text } = await api.upload<{ kind: string; text: string }>(file);
+      edit();
+      setDraft(text);
+      setFileName(file.name);
+    } catch (e) {
+      onAuthError(e);
+      setUploadError(messageOf(e));
+    } finally {
+      setUploadBusy(false);
+    }
+  };
+
+  const toggleMark = (mark: Mark) => {
+    if (!mark.removable) return;
+    if (mark.source === "manual") setManual((list) => list.filter((m) => m.value.toLowerCase() !== mark.value.toLowerCase()));
+    else setIgnored((list) => (list.includes(mark.value) ? list : [...list, mark.value]));
+  };
+
+  const addManual = (value: string, kind: ManualKind) => {
+    setIgnored((list) => list.filter((v) => v !== value));
+    setManual((list) => (list.some((m) => m.value === value) ? list : [...list, { value, kind }]));
+  };
+
+  const fresh = preview !== null && previewKey === inputKey && !previewBusy;
+
+  const send = async () => {
+    if (preview === null || !fresh) return;
+    setSendBusy(true);
+    setSendError(null);
+    setResult(null);
+    try {
+      setResult(await api.request<SendResult>("POST", "/api/send", { ...input, expectedPrompt: preview.prompt }));
+    } catch (e) {
+      onAuthError(e);
+      setSendError(messageOf(e));
+      // Si lo que saldría ha cambiado, se enseña lo nuevo antes de volver a enviar.
+      if (e instanceof ApiFailure && e.code === "preview_mismatch") void runPreview();
+    } finally {
+      setSendBusy(false);
+    }
+  };
+
+  return (
+    <div className="workspace">
+      <h1 className="visually-hidden">Documento</h1>
+      <div className="workspace__compare">
+        <OriginalPanel
+          view={view}
+          draft={draft}
+          fileName={fileName}
+          onDraftChange={(text) => {
+            setDraft(text);
+            setFileName(null);
+          }}
+          onUpload={(file) => void upload(file)}
+          uploadBusy={uploadBusy}
+          uploadError={uploadError}
+          preview={preview}
+          busy={previewBusy}
+          error={previewError}
+          manual={manual}
+          ignored={ignored}
+          onSubmit={() => void runPreview({ morph: true })}
+          onEdit={edit}
+          onToggleMark={toggleMark}
+          onAddManual={addManual}
+          onRemoveManual={(value) => setManual((list) => list.filter((m) => m.value !== value))}
+          onRestoreIgnored={(value) => setIgnored((list) => list.filter((v) => v !== value))}
+        />
+        <OutgoingPanel preview={view === "review" ? preview : null} busy={previewBusy} morph={morph} />
+      </div>
+      <ResponsePanel
+        instruction={instruction}
+        onInstructionChange={setInstruction}
+        ready={fresh}
+        reviewing={view === "review"}
+        hasApiKey={hasApiKey}
+        goToSettings={goToSettings}
+        busy={sendBusy}
+        error={sendError}
+        result={result}
+        onSend={() => void send()}
+      />
+    </div>
+  );
+};
