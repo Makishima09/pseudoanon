@@ -276,6 +276,9 @@ describe("send: el único camino hacia la IA", () => {
     expect(error.code).toBe("model_failed");
     expect(error.status).toBe(401);
     expect(error.message).not.toContain("Andrés");
+    // Lo que salió, ya tapado, para poder apuntarlo.
+    expect(error.sentPrompt).toMatch(/\{\{PERSON_1\}\}/);
+    expect(error.sentPrompt).not.toContain("Andrés");
   });
 
   it("un marcador que la IA se inventa se deja tal cual y se avisa", async () => {

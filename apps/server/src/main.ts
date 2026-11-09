@@ -1,0 +1,101 @@
+import { hostname, networkInterfaces } from "node:os";
+import { fileURLToPath } from "node:url";
+import { createGuard, createRampartEdgeDetector, entitiesFromClients } from "@pseudoanon/guard";
+import { createApi } from "./api.js";
+import { createHttpServer, type Server } from "./http-server.js";
+import { appUrl } from "./local-url.js";
+import { openBrowser } from "./open-browser.js";
+import { createStore, type NetworkMode } from "./store.js";
+
+/*
+ * Arranque: `pnpm start` compila y llama a esto. Sin configurar nada, escucha
+ * solo en 127.0.0.1 y abre el navegador. El modo red de oficina se elige en
+ * Ajustes (con código de acceso) y se aplica al reiniciar.
+ *
+ * Variables opcionales: `PSEUDOANON_PORT` (por defecto 4317),
+ * `PSEUDOANON_DATA_DIR` (por defecto `data/` en la raíz del repositorio) y
+ * `PSEUDOANON_NO_OPEN=1` para no abrir el navegador (la cajita).
+ */
+
+const DEFAULT_PORT = 4317;
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
+/** Los host con los que se puede llegar a este servidor; cualquier otro es otra web (DNS rebinding). */
+const allowedHostsFor = (mode: NetworkMode, port: number): Set<string> => {
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+  if (mode === "lan") {
+    const name = hostname().toLowerCase();
+    hosts.add(`${name}:${port}`);
+    hosts.add(`${name}.local:${port}`);
+    for (const list of Object.values(networkInterfaces())) {
+      for (const net of list ?? []) {
+        hosts.add(net.family === "IPv6" ? `[${net.address.toLowerCase()}]:${port}` : `${net.address}:${port}`);
+      }
+    }
+  }
+  return hosts;
+};
+
+const listen = (server: Server, port: number, host: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+
+const main = async (): Promise<void> => {
+  const dataDir = process.env["PSEUDOANON_DATA_DIR"] ?? `${repoRoot}data`;
+  const port = Number(process.env["PSEUDOANON_PORT"] ?? DEFAULT_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PSEUDOANON_PORT no es un puerto válido.");
+
+  const store = await createStore(dataDir);
+  const settings = store.settings();
+  // Sin código de acceso no se abre a la red, aunque los ajustes lo pidan.
+  const mode: NetworkMode = settings.networkMode === "lan" && settings.accessCode !== null ? "lan" : "local";
+  if (settings.networkMode === "lan" && mode === "local") console.warn("Modo red pedido sin código de acceso: se queda en este equipo.");
+
+  const detector = createRampartEdgeDetector();
+  const guard = createGuard({ knownEntities: () => entitiesFromClients(store.clients()), detector });
+  // Cada vez que se pregunta: si cambia la dirección del equipo en la red, sigue valiendo.
+  const allowedHosts = () => allowedHostsFor(mode, port);
+  const api = createApi({ store, guard, network: { mode, allowedHosts } });
+  const server = createHttpServer({ api, staticDir: `${repoRoot}apps/web/dist`, allowedHosts });
+
+  const bind = mode === "lan" ? "0.0.0.0" : "127.0.0.1";
+  try {
+    await listen(server, port, bind);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+      console.error(`El puerto ${port} ya está en uso. ¿Está pseudoanon abierto en otra ventana? Usa PSEUDOANON_PORT para elegir otro.`);
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
+  }
+
+  const url = appUrl("127.0.0.1", port);
+  console.log(`pseudoanon está en marcha: ${url}`);
+  if (mode === "lan") {
+    const lan = [...allowedHosts()].filter((h) => /^\d+\.\d+\.\d+\.\d+:/.test(h) && !h.startsWith("127."));
+    console.log(`En la red de la oficina (con código de acceso): ${lan.map((h) => appUrl(h.split(":")[0] ?? "", port)).join("  ")}`);
+  }
+  console.log("Para cerrarlo, pulsa Ctrl+C en esta ventana.");
+
+  // El modelo de nombres se carga ya, para que la primera vista previa no espere.
+  void detector.detect("Hola.").catch(() => console.warn("No se ha podido cargar el detector de nombres: no saldrá nada hasta que cargue."));
+  if (process.env["PSEUDOANON_NO_OPEN"] !== "1") openBrowser(url);
+
+  const stop = () => {
+    server.close(() => process.exit(0));
+    server.closeAllConnections();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+};
+
+main().catch((error: unknown) => {
+  console.error("pseudoanon no ha podido arrancar:", error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});

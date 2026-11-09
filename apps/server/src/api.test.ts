@@ -1,0 +1,274 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createGuard, entitiesFromClients, type MessageParams, type MessagesClient } from "@pseudoanon/guard";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApi, type ApiRequest } from "./api.js";
+import { createStore, type Store } from "./store.js";
+
+// Todo ficticio: clientes, NIF (control válido), correos y teléfonos.
+const HOST = "127.0.0.1:4317";
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const TEXT = "Ana Ruiz Inventada (NIF 00000000T) pide la nómina; su correo es ana@correo-ficticio.es. Importe: 1.250,00 €.";
+
+const setup = async (options: { mode?: "local" | "lan"; reply?: (prompt: string) => string; failModel?: boolean } = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
+  dirs.push(dir);
+  const store: Store = await createStore(dir);
+  const sent: MessageParams[] = [];
+  const createClient = (): MessagesClient => ({
+    messages: {
+      create: async (params) => {
+        if (options.failModel === true) throw Object.assign(new Error("401"), { status: 401 });
+        sent.push(params);
+        const prompt = String(params.messages[0]?.content ?? "");
+        return {
+          content: [{ type: "text", text: (options.reply ?? ((p: string) => `Respuesta sobre: ${p}`))(prompt) }],
+          stop_reason: "end_turn",
+        } as never;
+      },
+    },
+  });
+  const guard = createGuard({ knownEntities: () => entitiesFromClients(store.clients()), createClient });
+  const api = createApi({
+    store,
+    guard,
+    network: { mode: options.mode ?? "local", allowedHosts: new Set([HOST, "localhost:4317", "192.168.1.20:4317"]) },
+  });
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, remoteAddress = "127.0.0.1") => {
+    const request: ApiRequest = {
+      method,
+      path,
+      headers: { host: HOST, ...headers },
+      body: body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)),
+      remoteAddress,
+    };
+    return api.handle(request);
+  };
+  const token = async (): Promise<string> => {
+    const res = await call("POST", "/api/session", {});
+    return (res.body as { token: string }).token;
+  };
+  const authed = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    call(method, path, body, { "x-session-token": await token(), ...headers });
+  return { dir, store, sent, call, token, authed };
+};
+
+describe("sesión y origen", () => {
+  it("en modo local, el propio equipo obtiene un token sin código", async () => {
+    const { call } = await setup();
+    const res = await call("POST", "/api/session", {});
+    expect(res.status).toBe(200);
+    expect((res.body as { token: string }).token).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("toda la API pide el token", async () => {
+    const { call } = await setup();
+    for (const [method, path] of [
+      ["POST", "/api/preview"],
+      ["POST", "/api/send"],
+      ["GET", "/api/clients"],
+      ["GET", "/api/settings"],
+      ["GET", "/api/log"],
+      ["POST", "/api/extract"],
+    ] as const) {
+      expect((await call(method, path, {})).status, path).toBe(401);
+      expect((await call(method, path, {}, { "x-session-token": "f".repeat(64) })).status, path).toBe(401);
+    }
+  });
+
+  it("rechaza otro host (DNS rebinding) y otro origen, incluso con token", async () => {
+    const { call, token } = await setup();
+    const t = await token();
+    expect((await call("GET", "/api/settings", undefined, { host: "evil.example:4317", "x-session-token": t })).status).toBe(403);
+    expect((await call("GET", "/api/settings", undefined, { origin: "http://evil.example", "x-session-token": t })).status).toBe(403);
+    expect((await call("POST", "/api/session", {}, { origin: "http://evil.example" })).status).toBe(403);
+  });
+
+  it("en modo red, desde otro equipo hace falta el código de acceso", async () => {
+    const { call, store } = await setup({ mode: "lan" });
+    const res = await call("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" }, { "x-session-token": "" });
+    expect(res.status).toBe(401);
+    // Se pone el código desde el propio equipo.
+    const local = (await call("POST", "/api/session", {})).body as { token: string };
+    expect((await call("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" }, { "x-session-token": local.token })).status).toBe(200);
+    expect(store.settings().accessCode).not.toBeNull();
+    const remote = "192.168.1.30";
+    expect((await call("POST", "/api/session", {}, { host: "192.168.1.20:4317" }, remote)).status).toBe(401);
+    expect((await call("POST", "/api/session", { accessCode: "otro" }, { host: "192.168.1.20:4317" }, remote)).status).toBe(401);
+    const ok = await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, { host: "192.168.1.20:4317" }, remote);
+    expect(ok.status).toBe(200);
+  });
+
+  it("en modo red, demasiados intentos fallidos bloquean esa dirección", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const remote = "192.168.1.31";
+    let last = 0;
+    for (let i = 0; i < 12; i++) last = (await call("POST", "/api/session", { accessCode: "mal" }, {}, remote)).status;
+    expect(last).toBe(429);
+    expect((await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, remote)).status).toBe(429);
+  });
+
+  it("el estado público no lleva secretos", async () => {
+    const { call, authed } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    const res = await call("GET", "/api/status");
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain("sk-ant");
+    expect(res.body).toMatchObject({ mode: "local", needsCode: false, hasApiKey: true });
+  });
+});
+
+describe("vista previa y envío", () => {
+  it("la vista previa tapa los clientes del registro y no llama a nadie", async () => {
+    const { authed, sent, store } = await setup();
+    await store.addClients([{ name: "RUIZ INVENTADA, ANA", taxId: "00000000T", aliases: [] }]);
+    const res = await authed("POST", "/api/preview", { text: TEXT });
+    expect(res.status).toBe(200);
+    const body = res.body as { masked: string; counts: Record<string, number> };
+    expect(body.masked).not.toMatch(/Ana Ruiz|00000000T|ana@correo/);
+    expect(body.masked).toContain("1.250,00 €");
+    expect(body.counts["TAX_ID"]).toBe(1);
+    expect(sent).toEqual([]);
+  });
+
+  it("sin clave, el envío no sale y lo dice en español", async () => {
+    const { authed, sent } = await setup();
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume." });
+    expect(res.status).toBe(400);
+    expect((res.body as { error: { code: string; message: string } }).error).toMatchObject({ code: "not_configured" });
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/clave/i);
+    expect(sent).toEqual([]);
+  });
+
+  it("envía con el modelo de los ajustes, restaura la respuesta y apunta en el registro solo lo tapado", async () => {
+    const { authed, sent, dir } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234", model: "claude-opus-5" });
+    const preview = (await authed("POST", "/api/preview", { text: TEXT, instruction: "Resume." })).body as { prompt: string };
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: preview.prompt });
+    expect(res.status).toBe(200);
+    const body = res.body as { answer: string; model: string };
+    expect(body.model).toBe("claude-opus-5");
+    expect(body.answer).toContain(TEXT);
+    expect(sent[0]?.model).toBe("claude-opus-5");
+    const log = readFileSync(join(dir, "send-log.jsonl"), "utf8");
+    expect(log).toContain("{{TAX_ID_1}}");
+    for (const secret of ["00000000T", "ana@correo-ficticio.es", "Respuesta sobre"]) expect(log).not.toContain(secret);
+    const entries = (await authed("GET", "/api/log")).body as { entries: { status: string; prompt: string }[] };
+    expect(entries.entries[0]).toMatchObject({ status: "sent", model: "claude-opus-5" });
+  });
+
+  it("si la IA falla, el registro dice que salió (tapado) y el error es comprensible", async () => {
+    const { authed } = await setup({ failModel: true });
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume." });
+    expect(res.status).toBe(502);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/clave/i);
+    const log = (await authed("GET", "/api/log")).body as { entries: { status: string; prompt?: string }[] };
+    expect(log.entries[0]).toMatchObject({ status: "error" });
+    expect(log.entries[0]?.prompt).not.toContain("00000000T");
+  });
+
+  it("si la vista previa ya no coincide, no sale nada y queda apuntado como bloqueado, sin texto", async () => {
+    const { authed, sent } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: "otra" });
+    expect(res.status).toBe(409);
+    expect(sent).toEqual([]);
+    const log = (await authed("GET", "/api/log")).body as { entries: Record<string, unknown>[] };
+    expect(log.entries[0]).toMatchObject({ status: "blocked", reason: "preview_mismatch" });
+    expect(log.entries[0]).not.toHaveProperty("prompt");
+  });
+
+  it("un cuerpo que no es JSON es un error claro", async () => {
+    const { call, token } = await setup();
+    const res = await call("POST", "/api/preview", Buffer.from("{no"), { "x-session-token": await token() });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("ajustes", () => {
+  it("nunca devuelven la clave, solo sus últimas cifras", async () => {
+    const { authed } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    const res = await authed("GET", "/api/settings");
+    expect(JSON.stringify(res.body)).not.toContain("sk-ant-ficticia");
+    expect(res.body).toMatchObject({ hasApiKey: true, apiKeyHint: "1234", networkMode: "local", hasAccessCode: false });
+  });
+
+  it("el modo red pide un código de al menos 6 caracteres", async () => {
+    const { authed } = await setup();
+    expect((await authed("PUT", "/api/settings", { networkMode: "lan" })).status).toBe(400);
+    expect((await authed("PUT", "/api/settings", { networkMode: "lan", accessCode: "123" })).status).toBe(400);
+    const ok = await authed("PUT", "/api/settings", { networkMode: "lan", accessCode: "codigo-ficticio-1" });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ networkMode: "lan", hasAccessCode: true, restartRequired: true });
+  });
+
+  it("rechaza campos desconocidos y valores raros", async () => {
+    const { authed } = await setup();
+    for (const body of [{ otro: 1 }, { model: "claude opus" }, { apiKey: 3 }, { networkMode: "internet" }]) {
+      expect((await authed("PUT", "/api/settings", body)).status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("se puede borrar la clave", async () => {
+    const { authed, store } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    await authed("PUT", "/api/settings", { apiKey: null });
+    expect(store.settings().apiKey).toBeNull();
+  });
+});
+
+describe("registro de clientes", () => {
+  it("importa un CSV, lista y borra", async () => {
+    const { authed } = await setup();
+    const csv = "nombre;nif;correo;teléfono;alias\nTalleres Inventados S.L.;B00000000;admin@talleres-inventados.es;954000000;TISL\nRUIZ INVENTADA, ANA;00000000T;;;";
+    const imported = await authed("POST", "/api/clients/import", { csv });
+    expect(imported.status).toBe(200);
+    expect(imported.body).toMatchObject({ added: 2, skipped: 0, duplicated: 0, total: 2 });
+    const list = (await authed("GET", "/api/clients")).body as { clients: { id: string; name: string }[] };
+    expect(list.clients.map((c) => c.name)).toEqual(["RUIZ INVENTADA, ANA", "Talleres Inventados S.L."]);
+    const id = list.clients[0]?.id ?? "";
+    expect((await authed("DELETE", `/api/clients/${id}`)).status).toBe(200);
+    expect((await authed("DELETE", `/api/clients/${id}`)).status).toBe(404);
+    expect((await authed("DELETE", "/api/clients")).status).toBe(200);
+    expect(((await authed("GET", "/api/clients")).body as { clients: unknown[] }).clients).toEqual([]);
+  });
+
+  it("un CSV sin columna de nombre se rechaza con el motivo", async () => {
+    const { authed } = await setup();
+    const res = await authed("POST", "/api/clients/import", { csv: "foo,bar\n1,2" });
+    expect(res.status).toBe(400);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/nombre/);
+  });
+});
+
+describe("documentos", () => {
+  it("extrae el texto de un .txt subido", async () => {
+    const { authed } = await setup();
+    const res = await authed("POST", "/api/extract", Buffer.from("Hola, Ana Ficticia."), { "x-file-name": encodeURIComponent("nota ñ.txt") });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ kind: "txt", text: "Hola, Ana Ficticia." });
+  });
+
+  it("un tipo que no conoce se rechaza con un mensaje claro", async () => {
+    const { authed } = await setup();
+    const res = await authed("POST", "/api/extract", Buffer.from("x"), { "x-file-name": "foto.png" });
+    expect(res.status).toBe(415);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/txt|pdf|docx/i);
+  });
+});
+
+describe("rutas", () => {
+  it("lo que no existe es 404 y un método equivocado, 405", async () => {
+    const { authed } = await setup();
+    expect((await authed("GET", "/api/nada")).status).toBe(404);
+    expect((await authed("DELETE", "/api/preview")).status).toBe(405);
+  });
+});

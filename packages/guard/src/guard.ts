@@ -74,8 +74,10 @@ export class GuardError extends Error {
   readonly count: number;
   /** El código HTTP de la IA, si respondió con un error. */
   readonly status: number | undefined;
+  /** Lo que salió, ya tapado, cuando la IA falló después de enviarlo (`model_failed`). */
+  readonly sentPrompt: string | undefined;
 
-  constructor(code: GuardErrorCode, cause?: unknown) {
+  constructor(code: GuardErrorCode, cause?: unknown, sentPrompt?: string) {
     const reason =
       cause instanceof PseudonymizationError || cause instanceof NameDetectorError
         ? cause.code
@@ -90,6 +92,7 @@ export class GuardError extends Error {
     this.count = cause instanceof PseudonymizationError ? cause.count : 0;
     const status = (cause as { status?: unknown } | undefined)?.status;
     this.status = typeof status === "number" ? status : undefined;
+    this.sentPrompt = sentPrompt;
   }
 }
 
@@ -411,7 +414,7 @@ export const createGuard = (options: GuardOptions): Guard => {
       try {
         response = await createClient(apiKey).messages.create(params, requestOptions);
       } catch (error) {
-        throw new GuardError("model_failed", error);
+        throw new GuardError("model_failed", error, preview.prompt);
       }
       const content: readonly unknown[] = Array.isArray(response?.content) ? response.content : [];
       const raw = content

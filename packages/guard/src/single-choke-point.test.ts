@@ -41,7 +41,7 @@ const WEB_API = "apps/web/src/api.ts";
  * `navigator.sendBeacon`.
  */
 const OUTBOUND =
-  /\bfetch\b|["'`](?:node:)?(?:https|http2|net|tls|dgram|dns)["'`]|["'`]undici(?:\/[^"'`]*)?["'`]|\bWebSocket\b|\bXMLHttpRequest\b|\bEventSource\b|\bsendBeacon\b/;
+  /(?<![\w-])fetch\b(?!-)|["'`](?:node:)?(?:https|http2|net|tls|dgram|dns)["'`]|["'`]undici(?:\/[^"'`]*)?["'`]|\bWebSocket\b|\bXMLHttpRequest\b|\bEventSource\b|\bsendBeacon\b/;
 const NODE_HTTP = /["'`](?:node:)?http["'`]/;
 /** En el servidor, de `node:http` solo se puede traer lo necesario para escuchar. */
 const HTTP_IMPORT = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'`](?:node:)?http["'`]/g;
@@ -113,14 +113,17 @@ const RULES: readonly Rule[] = [
   },
   {
     name: "escribe una dirección http(s)",
-    test: (code) => URL_LITERAL.test(withoutComments(code)),
+    test: (code) => URL_LITERAL.test(code),
     allowed: (f) => insideGuard(f) || f === LOCAL_URL,
   },
   { name: "lanza procesos", test: (code) => CHILD_PROCESS.test(code), allowed: (f) => f === OPEN_BROWSER },
 ];
 
-const violations = (file: string, code: string): string[] =>
-  RULES.filter((r) => !r.allowed(file) && r.test(code)).map((r) => r.name);
+/** Los comentarios no conectan con nada: el código se mira sin ellos. */
+const violations = (file: string, code: string): string[] => {
+  const bare = withoutComments(code);
+  return RULES.filter((r) => !r.allowed(file) && r.test(bare)).map((r) => r.name);
+};
 
 const sourceFiles = (): string[] => {
   const files: string[] = [];
@@ -227,6 +230,8 @@ describe("un único punto de salida hacia la IA", () => {
     }
     expect(violations(`${GUARD_DIR}/guard.ts`, 'import Anthropic from "@anthropic-ai/sdk";')).toEqual([]);
     expect(violations(OPEN_BROWSER, 'import { spawn } from "node:child_process";')).toEqual([]);
+    // «sec-fetch-site» es una cabecera, no una llamada.
+    expect(violations("apps/server/src/auth.ts", 'const site = headers["sec-fetch-site"];')).toEqual([]);
     expect(violations(LOCAL_URL, "export const localUrl = (port: number) => `http://127.0.0.1:${port}/`;")).toEqual([]);
   });
 

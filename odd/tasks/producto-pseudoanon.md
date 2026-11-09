@@ -103,7 +103,7 @@ la «oficina virtual» y la imagen de la cajita.
 - [x] P2. Punto único de salida (`packages/guard`): detectar, tapar,
   comprobar, llamar a Anthropic (con el cliente inyectable para los tests) y
   restaurar. Incluye el test de punto único.
-- [ ] P3. Servidor local, con su API:
+- [x] P3. Servidor local, con su API:
   - vista previa de lo que sale y extracción de documentos;
   - registro de clientes (importar CSV, listar, borrar);
   - ajustes, envío a la IA y registro de envíos;
@@ -157,8 +157,26 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   dirección local y solo `apps/web/src/api.ts` usa `fetch`. RED: los 4
   ficheros de test fallaban (`Cannot find module './guard.js'`, y «encuentra
   el código del guardián» sin `guard.ts`); GREEN: 183 tests en 9 ficheros,
-  `pnpm build` en verde. El hash va en el commit de P3.
+  `pnpm build` en verde. Commit `785cfc1`.
+- 09/11/2026, P3 (escritor delegado): `apps/server` sobre `node:http`, sin
+  framework. API: estado, sesión (token; código de acceso desde otro equipo
+  en modo red, con límite de intentos), vista previa, envío (el modelo sale
+  de los ajustes), extracción de `.txt` (UTF-8 o Windows-1252), `.pdf`
+  (unpdf) y `.docx` (mammoth), registro de clientes (CSV con `,`, `;` o
+  tabulador; listar, borrar uno o todos), ajustes (la clave nunca vuelve,
+  solo sus 4 últimas cifras; el modo red exige código) y registro de envíos
+  (`data/send-log.jsonl`: lo que salió tapado, o «bloqueado» sin texto).
+  Host y origen comprobados en todo (DNS rebinding y otros sitios), cabeceras
+  de seguridad (CSP), límite de 2 MB por petición y 10 MB por documento.
+  Escucha en 127.0.0.1; el modo red se aplica al reiniciar. Modelo por
+  defecto `claude-opus-5` (`DEFAULT_SUMMARY_MODEL` de email-legaltech). RED:
+  los 6 ficheros de test fallaban (`Cannot find module './api.js'`, etc.);
+  GREEN: 235 tests en 15 ficheros, `pnpm build` en verde. Prueba a mano del
+  servidor compilado: estado, sesión, vista previa y rechazo de otro host.
+  Hallazgo: el detector no marca nombres poco corrientes («Leocadio Quimera
+  Prado») y sí los habituales («María Pérez Gómez»); por eso la marca manual
+  y el registro importan. El hash va en el commit de P4.
 
 ## Siguiente paso
 
-P3.
+P4.

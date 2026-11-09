@@ -1,0 +1,101 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ApiRequest } from "./api.js";
+import { createHttpServer } from "./http-server.js";
+
+/*
+ * El servidor de verdad, escuchando solo en 127.0.0.1 y en un puerto libre.
+ * No sale nada fuera del equipo.
+ */
+const closers: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+
+const send = (port: number, method: string, path: string, headers: Record<string, string>, body?: Buffer): Promise<Reply> =>
+  new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
+    });
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+
+const start = async () => {
+  const staticDir = mkdtempSync(join(tmpdir(), "pseudoanon-web-"));
+  mkdirSync(join(staticDir, "assets"));
+  writeFileSync(join(staticDir, "index.html"), "<!doctype html><title>pseudoanon</title>");
+  writeFileSync(join(staticDir, "assets", "app.js"), "console.log(1)");
+  const seen: ApiRequest[] = [];
+  let port = 0;
+  const server = createHttpServer({
+    api: {
+      handle: async (req) => {
+        seen.push(req);
+        return { status: 200, body: { ok: true, bytes: req.body.length } };
+      },
+    },
+    staticDir,
+    allowedHosts: () => new Set([`127.0.0.1:${port}`]),
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  port = (server.address() as AddressInfo).port;
+  closers.push(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(staticDir, { recursive: true, force: true });
+  });
+  return { port, seen, host: { host: `127.0.0.1:${port}` } };
+};
+
+describe("createHttpServer", () => {
+  it("pasa la API con su cuerpo y responde JSON sin caché", async () => {
+    const { port, seen, host } = await start();
+    const res = await send(port, "POST", "/api/preview", { ...host, "content-type": "application/json" }, Buffer.from('{"text":"x"}'));
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ ok: true, bytes: 12 });
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(seen[0]?.remoteAddress).toMatch(/127\.0\.0\.1/);
+  });
+
+  it("corta un cuerpo demasiado grande con 413", async () => {
+    const { port, seen, host } = await start();
+    const res = await send(port, "POST", "/api/preview", host, Buffer.alloc(3 * 1024 * 1024, 0x61));
+    expect(res.status).toBe(413);
+    expect(seen).toEqual([]);
+  });
+
+  it("sirve la interfaz con cabeceras de seguridad, y el index para cualquier otra ruta", async () => {
+    const { port, host } = await start();
+    const index = await send(port, "GET", "/", host);
+    expect(index.status).toBe(200);
+    expect(index.body).toContain("<title>pseudoanon</title>");
+    expect(index.headers["content-security-policy"]).toMatch(/default-src 'self'/);
+    expect(index.headers["x-frame-options"]).toBe("DENY");
+    expect(index.headers["x-content-type-options"]).toBe("nosniff");
+    expect((await send(port, "GET", "/assets/app.js", host)).headers["content-type"]).toMatch(/javascript/);
+    expect((await send(port, "GET", "/ajustes", host)).body).toContain("<title>pseudoanon</title>");
+  });
+
+  it("no sale de su carpeta", async () => {
+    const { port, host } = await start();
+    for (const path of ["/../package.json", "/%2e%2e/%2e%2e/package.json", "/assets/..%5c..%5cpackage.json"]) {
+      const res = await send(port, "GET", path, host);
+      expect(res.body, path).not.toContain('"name"');
+    }
+  });
+
+  it("con otro host no sirve nada (DNS rebinding)", async () => {
+    const { port } = await start();
+    expect((await send(port, "GET", "/", { host: "evil.example" })).status).toBe(403);
+  });
+});

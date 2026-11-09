@@ -1,0 +1,318 @@
+import { GuardError, type Guard } from "@pseudoanon/guard";
+import {
+  createAttemptLimiter,
+  createSessions,
+  hashAccessCode,
+  isAllowedRequest,
+  isLoopback,
+  verifyAccessCode,
+  type AttemptLimiter,
+  type Sessions,
+} from "./auth.js";
+import { clientsFromCsv, CsvError } from "./csv.js";
+import { extractText as defaultExtract, ExtractError, type DocumentKind } from "./extract.js";
+import type { NetworkMode, Settings, Store } from "./store.js";
+
+/*
+ * La API local. No sabe nada de HTTP: recibe la petición ya leída y devuelve
+ * el estado y el JSON. Así se prueba sin abrir puertos.
+ *
+ * Todas las rutas comprueban host y origen; todas salvo `/api/status` y
+ * `/api/session` piden el token de sesión (cabecera `X-Session-Token`). Una
+ * cabecera propia obliga además al navegador a preguntar antes (CORS), y aquí
+ * nadie de fuera recibe permiso.
+ */
+
+export interface ApiRequest {
+  method: string;
+  /** Ruta sin la consulta (`/api/preview`). */
+  path: string;
+  headers: Readonly<Record<string, string | undefined>>;
+  body: Buffer;
+  remoteAddress: string;
+}
+
+export interface ApiResponse {
+  status: number;
+  body: unknown;
+}
+
+export interface Api {
+  handle(request: ApiRequest): Promise<ApiResponse>;
+}
+
+export interface ApiOptions {
+  store: Store;
+  guard: Guard;
+  network: { mode: NetworkMode; allowedHosts: ReadonlySet<string> | (() => ReadonlySet<string>) };
+  extract?: (fileName: string, bytes: Buffer) => Promise<{ kind: DocumentKind; text: string }>;
+  sessions?: Sessions;
+  limiter?: AttemptLimiter;
+}
+
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
+const API_KEY = /^[\x21-\x7e]{1,300}$/;
+const MIN_ACCESS_CODE = 6;
+
+const ok = (body: unknown, status = 200): ApiResponse => ({ status, body });
+const fail = (status: number, code: string, message: string): ApiResponse => ({ status, body: { error: { code, message } } });
+
+const NOTHING_SENT = "No se ha enviado nada.";
+
+/** Lo que ve la persona cuando algo falla: en español, sin datos y diciendo si salió algo. */
+const guardFailure = (error: GuardError): ApiResponse => {
+  switch (error.code) {
+    case "invalid_request":
+      return fail(400, error.code, `${NOTHING_SENT} La petición no es válida (${error.reason}).`);
+    case "not_configured":
+      return fail(400, error.code, `${NOTHING_SENT} Falta la clave de Anthropic: ponla en Ajustes.`);
+    case "preview_mismatch":
+      return fail(409, error.code, `${NOTHING_SENT} El texto ha cambiado desde la vista previa: vuelve a pulsar «Ver lo que sale».`);
+    case "protection_failed":
+      return fail(
+        422,
+        error.code,
+        `${NOTHING_SENT} No se ha podido comprobar que todos los datos queden tapados, y por seguridad no sale nada (${error.reason}).`,
+      );
+    case "model_failed": {
+      const status = error.status;
+      const why =
+        status === 401 || status === 403
+          ? "La clave de Anthropic no es válida o no tiene permiso."
+          : status === 404
+            ? "El modelo elegido en Ajustes no existe o no está disponible para esta clave."
+            : status === 429
+              ? "Anthropic pide esperar: demasiadas peticiones seguidas."
+              : status === 400
+                ? "Anthropic no ha aceptado la petición (puede que el documento sea demasiado largo)."
+                : status !== undefined && status >= 500
+                  ? "Anthropic no responde ahora mismo. Prueba en unos minutos."
+                  : "No se ha podido contactar con Anthropic. Comprueba la conexión a internet.";
+      return fail(502, error.code, `${why} Lo que salió iba tapado.`);
+    }
+    case "restore_failed":
+      return fail(
+        502,
+        error.code,
+        "Ha llegado la respuesta, pero no se han podido devolver los datos a su sitio. No se enseña para no inducir a error.",
+      );
+  }
+};
+
+class BadRequest extends Error {}
+
+const parseJson = (body: Buffer): Record<string, unknown> => {
+  if (body.length === 0) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(body.toString("utf8")) as unknown;
+  } catch {
+    throw new BadRequest("El cuerpo de la petición no es JSON válido.");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new BadRequest("Se esperaba un objeto JSON.");
+  return value as Record<string, unknown>;
+};
+
+const publicSettings = (s: Settings) => ({
+  model: s.model,
+  networkMode: s.networkMode,
+  hasApiKey: s.apiKey !== null,
+  apiKeyHint: s.apiKey === null ? null : s.apiKey.slice(-4),
+  hasAccessCode: s.accessCode !== null,
+});
+
+const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode"]);
+
+const EXTRACT_MESSAGES: Readonly<Record<ExtractError["code"], [number, string]>> = {
+  too_large: [413, "El documento es demasiado grande (máximo 10 MB)."],
+  unsupported_type: [415, "Solo se pueden subir documentos .txt, .pdf o .docx."],
+  unreadable: [422, "No se ha podido leer el documento. ¿Está dañado o protegido con contraseña?"],
+  no_text: [422, "El documento no tiene texto que se pueda leer (¿es un escaneo?). Copia y pega el texto."],
+};
+
+export const createApi = (options: ApiOptions): Api => {
+  const { store, guard } = options;
+  const sessions = options.sessions ?? createSessions();
+  const limiter = options.limiter ?? createAttemptLimiter();
+  const extract = options.extract ?? defaultExtract;
+  const allowedHosts = (): ReadonlySet<string> =>
+    typeof options.network.allowedHosts === "function" ? options.network.allowedHosts() : options.network.allowedHosts;
+
+  const needsCode = (req: ApiRequest) => options.network.mode === "lan" && !isLoopback(req.remoteAddress);
+
+  const session = async (req: ApiRequest): Promise<ApiResponse> => {
+    if (!needsCode(req)) return ok({ token: sessions.issue() });
+    if (!limiter.allow(req.remoteAddress)) return fail(429, "too_many_attempts", "Demasiados intentos. Espera un minuto.");
+    const { accessCode } = parseJson(req.body);
+    if (!(await verifyAccessCode(accessCode, store.settings().accessCode)))
+      return fail(401, "access_code_required", "El código de acceso no es correcto.");
+    return ok({ token: sessions.issue() });
+  };
+
+  const preview = async (req: ApiRequest): Promise<ApiResponse> => ok(await guard.preview(parseJson(req.body) as never));
+
+  const send = async (req: ApiRequest): Promise<ApiResponse> => {
+    const input = parseJson(req.body);
+    const settings = store.settings();
+    let result;
+    try {
+      result = await guard.send({ ...(input as object), model: settings.model } as never, { apiKey: settings.apiKey ?? "" });
+    } catch (error) {
+      if (error instanceof GuardError) {
+        if (error.code === "model_failed") {
+          // Salió (tapado) y falló: se apunta lo que salió.
+          const prompt = error.sentPrompt ?? "";
+          await store.appendLog({
+            status: "error",
+            model: settings.model,
+            prompt,
+            counts: countPlaceholders(prompt),
+            reason: error.code,
+            ...(error.status === undefined ? {} : { httpStatus: error.status }),
+          });
+        } else if (error.code !== "restore_failed") {
+          await store.appendLog({ status: "blocked", reason: error.code });
+        }
+      }
+      throw error;
+    }
+    await store.appendLog({ status: "sent", model: result.model, prompt: result.prompt, counts: countPlaceholders(result.prompt) });
+    return ok(result);
+  };
+
+  const updateSettings = async (req: ApiRequest): Promise<ApiResponse> => {
+    const body = parseJson(req.body);
+    for (const key of Object.keys(body)) if (!SETTINGS_KEYS.has(key)) throw new BadRequest(`Ajuste desconocido: ${key}.`);
+    const patch: Partial<Settings> = {};
+    if ("apiKey" in body) {
+      const key = body["apiKey"];
+      if (key === null || key === "") patch.apiKey = null;
+      else if (typeof key === "string" && API_KEY.test(key.trim())) patch.apiKey = key.trim();
+      else throw new BadRequest("La clave de Anthropic no tiene un formato válido.");
+    }
+    if ("model" in body) {
+      const model = body["model"];
+      if (typeof model !== "string" || !MODEL_ID.test(model.trim())) throw new BadRequest("El nombre del modelo no es válido.");
+      patch.model = model.trim();
+    }
+    if ("accessCode" in body) {
+      const code = body["accessCode"];
+      if (typeof code !== "string" || code.length < MIN_ACCESS_CODE || code.length > 200)
+        throw new BadRequest(`El código de acceso necesita al menos ${MIN_ACCESS_CODE} caracteres.`);
+      patch.accessCode = await hashAccessCode(code);
+    }
+    const current = store.settings();
+    if ("networkMode" in body) {
+      const mode = body["networkMode"];
+      if (mode !== "local" && mode !== "lan") throw new BadRequest("El modo de red no es válido.");
+      if (mode === "lan" && patch.accessCode === undefined && current.accessCode === null)
+        throw new BadRequest("Para abrir la aplicación a la red de la oficina, pon antes un código de acceso.");
+      patch.networkMode = mode;
+    }
+    const next = await store.updateSettings(patch);
+    return ok({ ...publicSettings(next), restartRequired: next.networkMode !== options.network.mode });
+  };
+
+  const importClients = async (req: ApiRequest): Promise<ApiResponse> => {
+    const { csv } = parseJson(req.body);
+    if (typeof csv !== "string") throw new BadRequest("Falta el contenido del CSV.");
+    let parsed;
+    try {
+      parsed = clientsFromCsv(csv);
+    } catch (error) {
+      if (error instanceof CsvError) throw new BadRequest(error.message);
+      throw error;
+    }
+    const { added, duplicated } = await store.addClients(parsed.clients);
+    return ok({ added, duplicated, skipped: parsed.skipped, total: store.clients().length });
+  };
+
+  const extractDocument = async (req: ApiRequest): Promise<ApiResponse> => {
+    let name = "";
+    try {
+      name = decodeURIComponent(req.headers["x-file-name"] ?? "");
+    } catch {
+      throw new BadRequest("El nombre del fichero no es válido.");
+    }
+    try {
+      return ok(await extract(name, req.body));
+    } catch (error) {
+      if (error instanceof ExtractError) {
+        const [status, message] = EXTRACT_MESSAGES[error.code];
+        return fail(status, error.code, message);
+      }
+      throw error;
+    }
+  };
+
+  type Handler = (req: ApiRequest, param?: string) => Promise<ApiResponse>;
+  const routes: { pattern: RegExp; methods: Record<string, Handler>; open?: boolean }[] = [
+    {
+      pattern: /^\/api\/status$/,
+      open: true,
+      methods: {
+        GET: async (req) => {
+          const s = store.settings();
+          return ok({ mode: options.network.mode, needsCode: needsCode(req), hasApiKey: s.apiKey !== null, model: s.model });
+        },
+      },
+    },
+    { pattern: /^\/api\/session$/, open: true, methods: { POST: session } },
+    { pattern: /^\/api\/preview$/, methods: { POST: preview } },
+    { pattern: /^\/api\/send$/, methods: { POST: send } },
+    { pattern: /^\/api\/extract$/, methods: { POST: extractDocument } },
+    { pattern: /^\/api\/settings$/, methods: { GET: async () => ok(publicSettings(store.settings())), PUT: updateSettings } },
+    {
+      pattern: /^\/api\/clients$/,
+      methods: {
+        GET: async () => ok({ clients: store.clientList() }),
+        DELETE: async () => {
+          await store.clearClients();
+          return ok({ total: 0 });
+        },
+      },
+    },
+    { pattern: /^\/api\/clients\/import$/, methods: { POST: importClients } },
+    {
+      pattern: /^\/api\/clients\/([A-Za-z0-9-]{1,64})$/,
+      methods: {
+        DELETE: async (_req, id) =>
+          (await store.removeClient(id ?? "")) ? ok({ total: store.clients().length }) : fail(404, "not_found", "Ese cliente ya no está en el registro."),
+      },
+    },
+    { pattern: /^\/api\/log$/, methods: { GET: async () => ok({ entries: await store.readLog() }) } },
+  ];
+
+  return {
+    async handle(req) {
+      if (!isAllowedRequest(req.headers, allowedHosts())) return fail(403, "forbidden", "Petición rechazada: no viene de esta aplicación.");
+      for (const route of routes) {
+        const match = route.pattern.exec(req.path);
+        if (match === null) continue;
+        if (route.open !== true && !sessions.valid(req.headers["x-session-token"]))
+          return fail(401, "session_required", "La sesión ha caducado. Recarga la página.");
+        const handler = route.methods[req.method];
+        if (handler === undefined) return fail(405, "method_not_allowed", "Método no permitido.");
+        try {
+          return await handler(req, match[1]);
+        } catch (error) {
+          if (error instanceof BadRequest) return fail(400, "bad_request", error.message);
+          if (error instanceof GuardError) return guardFailure(error);
+          // Nunca el mensaje del error: podría llevar texto del documento.
+          return fail(500, "internal_error", "Ha fallado algo inesperado. No se ha enviado nada que no estuviera tapado.");
+        }
+      }
+      return fail(404, "not_found", "No existe.");
+    },
+  };
+};
+
+/** Cuántos marcadores de cada tipo lleva lo que salió. */
+const countPlaceholders = (prompt: string): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const m of prompt.matchAll(/\{\{([A-Z_]+)_\d+\}\}/g)) {
+    const category = m[1] ?? "";
+    counts[category] = (counts[category] ?? 0) + 1;
+  }
+  return counts;
+};

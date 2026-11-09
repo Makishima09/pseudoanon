@@ -1,0 +1,19 @@
+{
+  "name": "@pseudoanon/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@pseudoanon/guard": "workspace:^",
+    "mammoth": "^1.13.0",
+    "unpdf": "^2.1.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.1"
+  }
+}
