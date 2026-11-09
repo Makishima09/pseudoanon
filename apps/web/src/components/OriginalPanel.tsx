@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { categoryLabel, segmentByMarks, selectionMark } from "../lib/text.js";
 import type { ManualKind, ManualMark, Mark, Preview } from "../types.js";
+import { Icon } from "./Icon.js";
 import { Notice } from "./Notice.js";
 
 type Props = {
@@ -101,11 +102,24 @@ export const OriginalPanel = (props: Props) => {
         <h2 id="panel-original" className="panel__title">
           <span className="panel__step" aria-hidden="true">1</span> Original
         </h2>
-        {view === "review" && (
-          <button type="button" className="button button--quiet" onClick={props.onEdit}>
-            Editar texto
-          </button>
-        )}
+        <div className="panel__actions">
+          {view === "review" ? (
+            <button type="button" className="button button--small" onClick={props.onEdit}>
+              Editar texto
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button--small"
+              onClick={() => fileInput.current?.click()}
+              disabled={props.uploadBusy}
+              aria-busy={props.uploadBusy}
+            >
+              <Icon name="upload" size={16} />
+              {props.uploadBusy ? "Leyendo…" : "Subir documento"}
+            </button>
+          )}
+        </div>
       </header>
 
       {view === "edit" ? (
@@ -134,16 +148,23 @@ export const OriginalPanel = (props: Props) => {
                 e.target.value = "";
               }}
             />
-            <button type="button" className="button" onClick={() => fileInput.current?.click()} disabled={props.uploadBusy}>
-              {props.uploadBusy ? "Leyendo el documento…" : "Subir .txt, .pdf o .docx"}
-            </button>
-            {props.fileName !== null && <span className="muted small">{props.fileName}</span>}
+            {props.fileName !== null ? (
+              <span className="file-chip">
+                <Icon name="file" size={16} />
+                {props.fileName}
+              </span>
+            ) : (
+              <span className="muted small">Admite .txt, .pdf y .docx. También puedes arrastrarlo aquí.</span>
+            )}
             <span className="spacer" />
             <button type="button" className="button button--primary" onClick={props.onSubmit} disabled={draft.trim() === "" || props.busy}>
               {props.busy ? "Buscando datos…" : "Ver lo que sale"}
             </button>
           </div>
-          <p className="muted small">El documento se lee en este equipo. Nada sale hasta que pulses «Enviar a la IA».</p>
+          <p className="hint">
+            <Icon name="lock" size={14} />
+            El documento se lee en este equipo. Nada sale hasta que pulses «Enviar a la IA».
+          </p>
           {props.uploadError !== null && <Notice tone="error">{props.uploadError}</Notice>}
           {props.error !== null && (
             <Notice tone="error" title="No se ha podido preparar la vista previa">

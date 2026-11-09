@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { legendItems, steps, workspaceKpis } from "./workspace.js";
+
+const NOW = new Date(2026, 10, 9, 18, 30);
+const at = (y: number, m: number, d: number, h = 10) => new Date(y, m, d, h).toISOString();
+
+describe("workspaceKpis", () => {
+  it("detectados (también los dejados a la vista), tapados, clientes y envíos de hoy", () => {
+    const k = workspaceKpis({
+      counts: { PERSON: 2, TAX_ID: 1 },
+      ignoredCount: 1,
+      clientsCount: 5,
+      log: [
+        { status: "sent", at: at(2026, 10, 9) },
+        { status: "error", at: at(2026, 10, 9, 8) },
+        { status: "pending", at: at(2026, 10, 9, 9) },
+        { status: "blocked", at: at(2026, 10, 9) },
+        { status: "sent", at: at(2026, 10, 8) },
+      ],
+      now: NOW,
+    });
+    expect(k).toEqual({ detected: 4, masked: 3, clients: 5, sentToday: 3 });
+  });
+
+  it("sin vista previa ni datos cargados, null (la interfaz enseña un hueco del mismo tamaño)", () => {
+    expect(workspaceKpis({ counts: null, ignoredCount: 0, clientsCount: null, log: null, now: NOW })).toEqual({
+      detected: null,
+      masked: null,
+      clients: null,
+      sentToday: null,
+    });
+  });
+});
+
+describe("steps", () => {
+  it("el paso actual y los hechos", () => {
+    expect(steps({ reviewing: false, hasResult: false }).map((s) => s.state)).toEqual(["current", "upcoming", "upcoming"]);
+    expect(steps({ reviewing: true, hasResult: false }).map((s) => s.state)).toEqual(["done", "current", "upcoming"]);
+    expect(steps({ reviewing: true, hasResult: true }).map((s) => s.state)).toEqual(["done", "done", "done"]);
+    expect(steps({ reviewing: false, hasResult: false }).map((s) => s.label)).toEqual(["Original", "Lo que sale a la IA", "Respuesta"]);
+  });
+});
+
+describe("legendItems", () => {
+  it("un tipo por color, con su nombre en mayúscula inicial; IBAN y cuenta comparten color", () => {
+    const items = legendItems();
+    expect(items.map((i) => i.label)).toEqual([
+      "Persona",
+      "Empresa",
+      "DNI, NIE, NIF o CIF",
+      "N.º de la Seguridad Social",
+      "IBAN y cuenta bancaria",
+      "Correo",
+      "Teléfono",
+      "Dirección",
+      "Otro dato",
+    ]);
+    expect(items[4]?.category).toBe("IBAN");
+  });
+});

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiFailure } from "../api.js";
-import type { ManualKind, ManualMark, Mark, Preview, SendResult } from "../types.js";
+import { steps, workspaceKpis } from "../lib/workspace.js";
+import type { Client, LogEntry, ManualKind, ManualMark, Mark, Preview, SendResult } from "../types.js";
 import { OriginalPanel } from "./OriginalPanel.js";
 import { OutgoingPanel } from "./OutgoingPanel.js";
 import { ResponsePanel } from "./ResponsePanel.js";
+import { KpiStrip, Legend, Stepper } from "./WorkspaceOverview.js";
 
 /*
  * La pantalla principal, en tres partes: el original con lo detectado, lo que
@@ -131,6 +133,7 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
       });
       if (manual.some((m) => m.value === value)) void runPreview();
       else addManual(value, kind);
+      void refreshCounters();
     } catch (e) {
       onAuthError(e);
       setRegistryMessage({ tone: "error", text: messageOf(e) });
@@ -146,6 +149,25 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
 
   const fresh = preview !== null && previewKey === inputKey && !previewBusy;
 
+  // Para los contadores: cuántos clientes hay y qué ha salido hoy. Se vuelven a leer tras cada envío o guardado.
+  const [clientsCount, setClientsCount] = useState<number | null>(null);
+  const [log, setLog] = useState<LogEntry[] | null>(null);
+  const refreshCounters = useCallback(async () => {
+    try {
+      const [clients, history] = await Promise.all([
+        api.request<{ clients: Client[] }>("GET", "/api/clients"),
+        api.request<{ entries: LogEntry[] }>("GET", "/api/log"),
+      ]);
+      setClientsCount(clients.clients.length);
+      setLog(history.entries);
+    } catch (e) {
+      onAuthError(e);
+    }
+  }, [onAuthError]);
+  useEffect(() => {
+    void refreshCounters();
+  }, [refreshCounters]);
+
   const send = async () => {
     if (preview === null || !fresh) return;
     setSendBusy(true);
@@ -160,11 +182,25 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
       if (e instanceof ApiFailure && e.code === "preview_mismatch") void runPreview();
     } finally {
       setSendBusy(false);
+      void refreshCounters();
     }
   };
 
+  const kpis = workspaceKpis({
+    counts: view === "review" && preview !== null ? preview.counts : null,
+    ignoredCount: ignored.length,
+    clientsCount,
+    log,
+    now: new Date(),
+  });
+
   return (
     <div className="workspace">
+      <KpiStrip kpis={kpis} />
+      <div className="workspace__bar">
+        <Stepper steps={steps({ reviewing: view === "review", hasResult: result !== null })} />
+        <Legend />
+      </div>
       <div className="workspace__compare">
         <OriginalPanel
           view={view}

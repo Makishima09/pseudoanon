@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { categoryLabel, segmentByMarks } from "../lib/text.js";
 import type { SendResult } from "../types.js";
+import { Icon } from "./Icon.js";
 import { Notice } from "./Notice.js";
 
 type Props = {
@@ -45,6 +46,14 @@ export const ResponsePanel = (props: Props) => {
         <h2 id="panel-response" className="panel__title">
           <span className="panel__step" aria-hidden="true">3</span> Respuesta
         </h2>
+        {props.result !== null && (
+          <div className="panel__actions">
+            <button type="button" className="button button--small" onClick={() => void copy()}>
+              <Icon name={copied ? "check" : "copy"} size={16} />
+              {copied ? "Copiada" : "Copiar respuesta"}
+            </button>
+          </div>
+        )}
       </header>
       <div className="panel__body">
         <label className="field">
@@ -77,7 +86,8 @@ export const ResponsePanel = (props: Props) => {
         )}
 
         <div className="row">
-          <button type="button" className="button button--primary" onClick={props.onSend} disabled={!canSend} aria-describedby="send-hint">
+          <button type="button" className="button button--primary" onClick={props.onSend} disabled={!canSend} aria-describedby="send-hint" aria-busy={props.busy}>
+            <Icon name="arrowRight" size={16} />
             {props.busy ? "Esperando a la IA…" : "Enviar a la IA"}
           </button>
           <span id="send-hint" className="small muted">
@@ -102,9 +112,6 @@ export const ResponsePanel = (props: Props) => {
                 Respuesta de {props.result.model}, con los datos de vuelta en su sitio
                 {props.result.restoredMarks.length > 0 ? ` (${props.result.restoredMarks.length} restaurados, resaltados)` : ""}.
               </p>
-              <button type="button" className="button button--quiet" onClick={() => void copy()}>
-                {copied ? "Copiada" : "Copiar respuesta"}
-              </button>
             </div>
             {props.result.unresolved.length > 0 && (
               <Notice tone="warning" title="La IA ha escrito marcadores que no son de este documento">

@@ -159,7 +159,7 @@ la «oficina virtual» y la imagen de la cajita.
     y barra superior con título y miga de pan; grises pizarra con un acento
     azul marino; rejilla de 8 px; se pliega a iconos por debajo de 1100 px y
     es un cajón en el móvil.
-  - [ ] 2. Área de trabajo: contadores, pasos, leyenda de tipos, tarjetas
+  - [x] 2. Área de trabajo: contadores, pasos, leyenda de tipos, tarjetas
     con acciones a la derecha y el mensaje de confianza; se mantiene el
     movimiento de «Ver lo que sale».
   - [ ] 3. Clientes e Historial como tablas de datos: cabecera fija,
@@ -416,7 +416,18 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   Por debajo de 1100 px la barra se queda en iconos; por debajo de 760 px es
   un cajón (`<dialog>`, con foco atrapado y Esc). Avisos flotantes listos
   para los pasos siguientes. RED: `lib/shell.test.ts` sin módulo. GREEN: 316
-  tests, `pnpm build` en verde. Commit HASH_PENDIENTE.
+  tests, `pnpm build` en verde. Commit `74a1ed3`.
+- 09/11/2026, P8 paso 2 (área de trabajo): franja de contadores (datos
+  detectados, datos tapados, clientes en registro y envíos de hoy, de
+  `/api/clients` y `/api/log`; con un hueco del mismo alto mientras cargan,
+  para que no salte la página), pasos Original → Lo que sale a la IA →
+  Respuesta con su estado, leyenda de los tipos de dato con el mismo color
+  que el resaltado y las pastillas, y tarjetas con las acciones a la
+  derecha de la cabecera («Subir documento», «Editar texto», el recuento de
+  lo tapado, «Copiar respuesta»). Original y lo que sale, lado a lado desde
+  1280 px. El movimiento de «Ver lo que sale» sigue igual; el estado ocupado
+  de los botones es un aro fijo, sin girar. RED: `lib/workspace.test.ts` sin
+  módulo. GREEN: 320 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { categoryLabel, countsSummary, placeholderSegments } from "../lib/text.js";
 import type { Preview } from "../types.js";
+import { Icon } from "./Icon.js";
 
 /*
  * Lo que sale a la IA, exactamente. El único movimiento de la aplicación está
@@ -35,16 +36,23 @@ export const OutgoingPanel = ({ preview, busy, morph }: { preview: Preview | nul
         <h2 id="panel-outgoing" className="panel__title">
           <span className="panel__step" aria-hidden="true">2</span> Lo que sale a la IA
         </h2>
+        {preview !== null && (
+          <div className="panel__actions">
+            <span className="badge badge--neutral">{total === 1 ? "1 dato tapado" : `${total.toLocaleString("es-ES")} datos tapados`}</span>
+          </div>
+        )}
       </header>
       <div className="panel__body">
         {preview === null ? (
-          <p className="empty">{busy ? "Buscando datos…" : "Aquí verás el texto tal como saldría, con los datos tapados. Todavía no ha salido nada."}</p>
+          <div className="empty" aria-busy={busy}>
+            <Icon name="eye" size={24} />
+            <p className="empty__title">{busy ? "Buscando datos…" : "Todavía no hay vista previa"}</p>
+            <p>Aquí verás el texto exacto que saldría, con los datos tapados. Todavía no ha salido nada.</p>
+          </div>
         ) : (
           <>
             <div className="summary" aria-live="polite">
-              <p className="summary__total">
-                {total === 0 ? "No hay datos que tapar." : `${total} ${total === 1 ? "dato tapado" : "datos tapados"}`}
-              </p>
+              {total === 0 && <p className="summary__total">No hay datos que tapar.</p>}
               {summary.length > 0 && (
                 <ul className="summary__list">
                   {summary.map((s) => (
