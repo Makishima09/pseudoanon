@@ -1,0 +1,48 @@
+import { createPseudonymizer } from "@pseudoanon/pseudonymizer";
+import { describe, expect, it } from "vitest";
+import { entitiesFromClients, type ClientRecord } from "./known-entities.js";
+
+// Todos los clientes son ficticios. El NIF y el CIF llevan un control válido.
+const CLIENTS: ClientRecord[] = [
+  { name: "Talleres Inventados S.L.", taxId: "B00000000", email: "admin@talleres-inventados.es", phone: "954 000 000", aliases: ["TISL"] },
+  { name: "RUIZ INVENTADA, ANA", taxId: "00000000T", email: "", phone: "", aliases: [] },
+  { name: "Leocadio Quimera Prado", taxId: "", email: "leocadio@correo-ficticio.es", phone: "", aliases: ["Leo Quimera"] },
+];
+
+describe("entitiesFromClients", () => {
+  it("cada cliente da su nombre (con alias), su NIF, su correo y su teléfono", () => {
+    const entities = entitiesFromClients(CLIENTS);
+    expect(entities).toContainEqual({ kind: "organization", value: "Talleres Inventados S.L.", aliases: ["TISL"] });
+    expect(entities).toContainEqual({ kind: "tax_id", value: "B00000000" });
+    expect(entities).toContainEqual({ kind: "email", value: "admin@talleres-inventados.es" });
+    expect(entities).toContainEqual({ kind: "phone", value: "954 000 000" });
+    expect(entities).toContainEqual({ kind: "person", value: "RUIZ INVENTADA, ANA" });
+    expect(entities).toContainEqual({ kind: "tax_id", value: "00000000T" });
+    expect(entities).toContainEqual({ kind: "person", value: "Leocadio Quimera Prado", aliases: ["Leo Quimera"] });
+  });
+
+  it("los campos vacíos no dan valores", () => {
+    const entities = entitiesFromClients([{ name: "  ", taxId: " ", email: "", phone: "", aliases: ["", " "] }]);
+    expect(entities).toEqual([]);
+  });
+
+  it("una persona se reconoce por su DNI o NIE, o por «APELLIDOS, NOMBRE»; una empresa, por su forma jurídica o su CIF", () => {
+    const kindOf = (client: ClientRecord) => entitiesFromClients([client]).find((e) => e.value === client.name)?.kind;
+    expect(kindOf({ name: "Cerámicas Ficticias", taxId: "B00000000" })).toBe("organization");
+    expect(kindOf({ name: "Cerámicas Ficticias SL" })).toBe("organization");
+    expect(kindOf({ name: "Prudencio Ficticio", taxId: "X0000000T" })).toBe("person");
+    expect(kindOf({ name: "FICTICIO PRUEBA, PRUDENCIO" })).toBe("person");
+    expect(kindOf({ name: "Ficticias, S.L." })).toBe("organization");
+  });
+
+  it("el mismo array de clientes da la misma lista, para no volver a prepararla", () => {
+    expect(entitiesFromClients(CLIENTS)).toBe(entitiesFromClients(CLIENTS));
+    expect(entitiesFromClients([...CLIENTS])).not.toBe(entitiesFromClients(CLIENTS));
+  });
+
+  it("lo que da se tapa con el seudonimizador", () => {
+    const session = createPseudonymizer({ knownEntities: entitiesFromClients(CLIENTS) }).createSession();
+    const masked = session.mask("Ana Ruiz Inventada (00000000T) trabaja para TISL; Leo Quimera escribe a admin@talleres-inventados.es.");
+    expect(masked).not.toMatch(/Ana Ruiz|00000000T|TISL|Leo Quimera|talleres-inventados/);
+  });
+});

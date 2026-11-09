@@ -100,7 +100,7 @@ la «oficina virtual» y la imagen de la cajita.
 - [x] P1. Monorepo y paquetes: estructura pnpm, TypeScript, vitest, y la copia
   de `pseudonymizer` y `name-detector` con sus tests en verde y sus avisos de
   licencia.
-- [ ] P2. Punto único de salida (`packages/guard`): detectar, tapar,
+- [x] P2. Punto único de salida (`packages/guard`): detectar, tapar,
   comprobar, llamar a Anthropic (con el cliente inyectable para los tests) y
   restaurar. Incluye el test de punto único.
 - [ ] P3. Servidor local, con su API:
@@ -142,11 +142,23 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   estricto, vitest) y copia de `pseudonymizer` y `name-detector` como
   `@pseudoanon/*`, con sus avisos (Reforma Digital MIT en
   `THIRD_PARTY_NOTICES.md`; Rampart Edge CC0 en `models/rampart-edge/LICENSE`)
-  y la huella del modelo intacta. RED: sin el workspace, `pnpm test` no
-  encuentra `onnxruntime-web` ni `vitest`; GREEN: 128 tests en 5 ficheros,
-  `pnpm build` en verde. Commit: el primero con `feat(monorepo)` (el hash va
-  en el siguiente commit, para no reescribir este).
+  y la huella del modelo intacta. RED: no aplica (copia de código con sus
+  tests ya escritos); GREEN: 128 tests en 5 ficheros, `pnpm build` en verde.
+  Commit `cba9ea4`.
+- 09/11/2026, P2 (escritor delegado): `packages/guard`, el punto único de
+  salida. Vista previa sin red (`preview`) y envío (`send`) que detecta, tapa,
+  comprueba (`assertClean`, lo detectado, vuelta exacta) y solo entonces llama
+  a la IA con una petición que escribe el propio paquete; opciones reducidas a
+  `signal`, `maxRetries` y `timeout` en una copia nueva; dirección de la API
+  fija; cliente inyectable. Marcas con su sitio en el original, su tipo y si
+  se pueden desmarcar (solo lo detectado y lo manual). Test de punto único:
+  fuera del guardián, nada de SDK ni de red; solo `http-server.ts` escucha,
+  solo `open-browser.ts` lanza procesos, solo `local-url.ts` escribe la
+  dirección local y solo `apps/web/src/api.ts` usa `fetch`. RED: los 4
+  ficheros de test fallaban (`Cannot find module './guard.js'`, y «encuentra
+  el código del guardián» sin `guard.ts`); GREEN: 183 tests en 9 ficheros,
+  `pnpm build` en verde. El hash va en el commit de P3.
 
 ## Siguiente paso
 
-P2.
+P3.

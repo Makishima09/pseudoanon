@@ -1,0 +1,432 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { NameDetectorError, type NameDetector } from "@pseudoanon/name-detector";
+import {
+  createPseudonymizer,
+  findIdentifiers,
+  findPlaceholders,
+  PseudonymizationError,
+  type FindingKind,
+  type KnownEntity,
+  type PseudonymizationSession,
+  type Pseudonymizer,
+} from "@pseudoanon/pseudonymizer";
+import { assertDetectedRemoved, entitiesFromDetections, normaliseText } from "./detected-names.js";
+import { SYSTEM_PROMPT } from "./notices.js";
+
+/*
+ * El único sitio desde el que se llama a la IA (lo comprueba
+ * `single-choke-point.test.ts`). Las ideas vienen de `model-guard`
+ * (email-legaltech), simplificadas para una sola forma de petición:
+ *
+ * 1. el detector local busca nombres y direcciones que no están en el
+ *    registro, en el documento y en la instrucción;
+ * 2. la sesión del seudonimizador sustituye registro, identificadores,
+ *    detecciones y marcas manuales por marcadores (`{{PERSON_1}}`);
+ * 3. se comprueba lo que va a salir, tal cual: la última pasada del
+ *    seudonimizador (`assertClean`), que no quede nada de lo detectado
+ *    (`assertDetectedRemoved`) y que la vuelta sea exacta;
+ * 4. solo entonces se llama a la IA, con una petición que construye este
+ *    paquete (quien llama no puede añadir campos);
+ * 5. la respuesta se restaura en local.
+ *
+ * Si algo falla antes de llamar, no sale nada (fallo cerrado). Los mensajes de
+ * error nunca llevan los valores: acaban en los registros.
+ */
+
+export type MessageParams = Anthropic.MessageCreateParamsNonStreaming;
+export type RequestOptions = NonNullable<Parameters<Anthropic["messages"]["create"]>[1]>;
+
+/** Lo único del SDK que usa este paquete. El de verdad lo cumple; los tests pasan uno falso. */
+export interface MessagesClient {
+  readonly messages: {
+    create(params: MessageParams, options?: RequestOptions): PromiseLike<Anthropic.Message>;
+  };
+}
+
+export type GuardErrorCode =
+  /** La petición no tiene la forma esperada: no ha salido nada. */
+  | "invalid_request"
+  /** No se pudo detectar, tapar o comprobar: no ha salido nada. */
+  | "protection_failed"
+  /** Lo que saldría ya no es lo que enseñó la vista previa: no ha salido nada. */
+  | "preview_mismatch"
+  /** Falta la clave de la IA: no ha salido nada. */
+  | "not_configured"
+  /** La petición salió (tapada) y la IA respondió con un error o no respondió. */
+  | "model_failed"
+  /** La respuesta llegó, pero no se pudo restaurar. */
+  | "restore_failed";
+
+const MESSAGES: Readonly<Record<GuardErrorCode, string>> = {
+  invalid_request: "Request not sent: invalid request.",
+  protection_failed: "Request not sent: pseudonymization failed.",
+  preview_mismatch: "Request not sent: the outgoing text differs from the preview.",
+  not_configured: "Request not sent: no API key configured.",
+  model_failed: "The model call failed.",
+  restore_failed: "Response received but placeholders could not be restored.",
+};
+
+export class GuardError extends Error {
+  readonly code: GuardErrorCode;
+  /** El motivo técnico, sin valores: el código del seudonimizador o del detector, si fueron ellos. */
+  readonly reason: string;
+  readonly kinds: readonly FindingKind[];
+  readonly count: number;
+  /** El código HTTP de la IA, si respondió con un error. */
+  readonly status: number | undefined;
+
+  constructor(code: GuardErrorCode, cause?: unknown) {
+    const reason =
+      cause instanceof PseudonymizationError || cause instanceof NameDetectorError
+        ? cause.code
+        : cause instanceof Reason
+          ? cause.reason
+          : "unexpected";
+    super(`${MESSAGES[code]} (${reason})`);
+    this.name = "GuardError";
+    this.code = code;
+    this.reason = reason;
+    this.kinds = cause instanceof PseudonymizationError ? cause.kinds : [];
+    this.count = cause instanceof PseudonymizationError ? cause.count : 0;
+    const status = (cause as { status?: unknown } | undefined)?.status;
+    this.status = typeof status === "number" ? status : undefined;
+  }
+}
+
+/** Un motivo interno con nombre, para que el error diga por qué sin llevar datos. */
+class Reason extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+export type ManualKind = "person" | "organization" | "address" | "other";
+
+/** Una palabra o frase que la persona marca para que se tape. */
+export interface ManualMark {
+  value: string;
+  kind?: ManualKind;
+}
+
+export interface PreviewInput {
+  text: string;
+  instruction?: string;
+  /** Lo que la persona marca a mano para taparlo. */
+  manual?: readonly ManualMark[];
+  /**
+   * Lo detectado que la persona desmarca. Solo cuenta para lo que encontró el
+   * detector o una marca manual: un identificador válido o un cliente del
+   * registro siguen tapados aunque estén aquí.
+   */
+  ignored?: readonly string[];
+}
+
+export interface SendInput extends PreviewInput {
+  instruction: string;
+  model: string;
+  maxTokens?: number;
+  /** Lo que enseñó la vista previa (`Preview.prompt`). Si lo que saldría no es eso, no sale nada. */
+  expectedPrompt?: string;
+}
+
+export interface SendOptions {
+  apiKey: string;
+  /**
+   * Solo la señal (`signal`), los reintentos (`maxRetries`) y el tiempo de
+   * espera (`timeout`), en un objeto plano; al SDK le llega una copia nueva con
+   * esos tres valores. Cualquier otra (`body`, `query`, `headers`…) cambiaría
+   * lo que sale sin pasar por el seudonimizador: la petición no sale.
+   */
+  requestOptions?: RequestOptions;
+}
+
+export type MarkSource = "rule" | "registry" | "detected" | "manual";
+
+/** Un dato tapado, con su sitio en el texto original. */
+export interface Mark {
+  start: number;
+  end: number;
+  value: string;
+  category: string;
+  placeholder: string;
+  source: MarkSource;
+  /** Si la persona puede desmarcarlo. Los identificadores y los clientes del registro, no. */
+  removable: boolean;
+}
+
+export interface Preview {
+  /** El documento tal como sale. */
+  masked: string;
+  /** La instrucción tal como sale. */
+  maskedInstruction: string;
+  /** El mensaje entero que saldría: instrucción y documento, ya tapados. */
+  prompt: string;
+  marks: Mark[];
+  /** Cuántos datos se tapan de cada tipo (`PERSON`, `TAX_ID`…), contando cada aparición. */
+  counts: Record<string, number>;
+}
+
+export interface RestoredMark {
+  start: number;
+  end: number;
+  value: string;
+  category: string;
+}
+
+export interface SendResult {
+  model: string;
+  prompt: string;
+  masked: string;
+  maskedInstruction: string;
+  /** La respuesta con los datos de vuelta. */
+  answer: string;
+  restoredMarks: RestoredMark[];
+  /** Marcadores de la respuesta que esta petición no generó: quedan tal cual. */
+  unresolved: string[];
+  stopReason: string | null;
+}
+
+export interface Guard {
+  preview(input: PreviewInput): Promise<Preview>;
+  send(input: SendInput, options: SendOptions): Promise<SendResult>;
+}
+
+export interface GuardOptions {
+  /** Los valores del registro. Mientras devuelva el mismo array, se reutiliza lo ya preparado. */
+  knownEntities: () => readonly KnownEntity[];
+  /** El detector local de nombres. Si falla, no sale nada. */
+  detector?: NameDetector;
+  /** Lo que no se tapa aunque el detector lo marque (el nombre de la propia oficina). */
+  isProtectedName?: (text: string) => boolean;
+  /** Por defecto, el SDK de Anthropic. Los tests pasan uno falso. */
+  createClient?: (apiKey: string) => MessagesClient;
+}
+
+export const MAX_TEXT_CHARS = 200_000;
+export const MAX_INSTRUCTION_CHARS = 4_000;
+export const DEFAULT_MAX_TOKENS = 4_096;
+const MAX_TOKENS_LIMIT = 32_000;
+const MAX_MARKS = 500;
+const MAX_MARK_CHARS = 200;
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
+const API_KEY = /^[\x21-\x7e]{1,300}$/;
+const MANUAL_KINDS: ReadonlySet<string> = new Set<ManualKind>(["person", "organization", "address", "other"]);
+const PREVIEW_KEYS: ReadonlySet<string> = new Set(["text", "instruction", "manual", "ignored"]);
+const SEND_KEYS: ReadonlySet<string> = new Set([...PREVIEW_KEYS, "model", "maxTokens", "expectedPrompt"]);
+const REQUEST_OPTION_KEYS: ReadonlySet<PropertyKey> = new Set(["signal", "maxRetries", "timeout"]);
+/** La dirección de la API, fija: una variable de entorno no puede desviar la petición. */
+const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+
+const invalid = (reason: string) => new GuardError("invalid_request", new Reason(reason));
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+};
+
+const isString = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
+type Checked = { text: string; instruction: string; manual: ManualMark[]; ignored: Set<string> };
+
+/** La entrada, revisada: solo campos conocidos y con la forma esperada. */
+const checkInput = (input: unknown, allowed: ReadonlySet<string>): Checked => {
+  if (!isPlainObject(input)) throw invalid("input");
+  for (const key of Object.keys(input)) if (!allowed.has(key)) throw invalid("unknown_field");
+  const { text, instruction = "", manual = [], ignored = [] } = input;
+  if (!isString(text, MAX_TEXT_CHARS)) throw invalid("text");
+  if (!isString(instruction, MAX_INSTRUCTION_CHARS)) throw invalid("instruction");
+  if (!Array.isArray(manual) || manual.length > MAX_MARKS) throw invalid("manual");
+  const marks = manual.map((m: unknown): ManualMark => {
+    if (!isPlainObject(m) || !isString(m["value"], MAX_MARK_CHARS)) throw invalid("manual");
+    const kind = m["kind"] ?? "other";
+    if (typeof kind !== "string" || !MANUAL_KINDS.has(kind)) throw invalid("manual");
+    return { value: m["value"], kind: kind as ManualKind };
+  });
+  if (!Array.isArray(ignored) || ignored.length > MAX_MARKS || !ignored.every((v) => isString(v, MAX_TEXT_CHARS)))
+    throw invalid("ignored");
+  return { text, instruction, manual: marks, ignored: new Set(ignored as string[]) };
+};
+
+/** Una señal de cancelación, también de otro contexto (por eso no `instanceof`): el SDK solo la escucha. */
+const isAbortSignal = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { aborted?: unknown }).aborted === "boolean" &&
+  typeof (value as { addEventListener?: unknown }).addEventListener === "function";
+
+/**
+ * Las opciones que pasan al SDK: las que no llevan datos. El SDK mezcla las
+ * demás con la petición (`body` la sustituye entera; `query` y `headers` se
+ * suman) y las lee aunque estén en el prototipo o detrás de un getter. Por eso
+ * solo se aceptan objetos planos con propiedades de datos conocidas, y al SDK
+ * le llega un objeto nuevo, sin prototipo.
+ */
+const checkRequestOptions = (options: unknown): RequestOptions | undefined => {
+  if (options === undefined) return undefined;
+  if (!isPlainObject(options)) throw invalid("request_options");
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Reflect.ownKeys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!REQUEST_OPTION_KEYS.has(key) || descriptor === undefined || !("value" in descriptor)) throw invalid("request_options");
+    const value: unknown = descriptor.value;
+    if (value === undefined) continue;
+    const ok = key === "signal" ? isAbortSignal(value) : typeof value === "number" && Number.isFinite(value) && value >= 0;
+    if (!ok) throw invalid("request_options");
+    out[key as string] = value;
+  }
+  return out as RequestOptions;
+};
+
+/** El mensaje que sale: la instrucción y, aparte, el documento. */
+export const composePrompt = (instruction: string, text: string): string =>
+  `${instruction.trim()}\n\n<documento>\n${text}\n</documento>`;
+
+const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
+
+/**
+ * Las marcas de un texto ya tapado, con su sitio en el original, y el original
+ * reconstruido a partir de ellas. Un marcador que no dio la sesión (venía
+ * escrito en la entrada) es texto normal.
+ */
+const marksOf = (masked: string, session: PseudonymizationSession): { marks: RestoredMark[]; placeholders: string[]; text: string } => {
+  const marks: RestoredMark[] = [];
+  const placeholders: string[] = [];
+  let text = "";
+  let last = 0;
+  for (const p of findPlaceholders(masked)) {
+    const restored = session.unmask(p.raw);
+    if (restored.unresolved.length > 0) continue;
+    text += masked.slice(last, p.start);
+    const start = text.length;
+    text += restored.text;
+    marks.push({ start, end: text.length, value: restored.text, category: categoryOf(p.canonical) });
+    placeholders.push(p.raw);
+    last = p.end;
+  }
+  return { marks, placeholders, text: text + masked.slice(last) };
+};
+
+export const createGuard = (options: GuardOptions): Guard => {
+  const createClient =
+    options.createClient ??
+    ((apiKey: string): MessagesClient => new Anthropic({ apiKey, authToken: null, baseURL: ANTHROPIC_BASE_URL }));
+
+  // Preparar miles de valores cuesta decenas de milisegundos: una vez por versión del registro.
+  let prepared: { entities: readonly KnownEntity[]; pseudonymizer: Pseudonymizer } | undefined;
+  const pseudonymizerFor = (entities: readonly KnownEntity[]): Pseudonymizer => {
+    if (prepared?.entities !== entities) prepared = { entities, pseudonymizer: createPseudonymizer({ knownEntities: entities }) };
+    return prepared.pseudonymizer;
+  };
+
+  const detectedIn = async (text: string): Promise<KnownEntity[]> => {
+    if (options.detector === undefined || text === "") return [];
+    return entitiesFromDetections(text, await options.detector.detect(text), options.isProtectedName);
+  };
+
+  /** De dónde viene una marca: así la interfaz sabe qué se puede desmarcar. */
+  const sourceOf = (value: string, base: Pseudonymizer, manualKeys: ReadonlySet<string>): MarkSource => {
+    if (findIdentifiers(value).length > 0) return "rule";
+    try {
+      base.assertClean(value);
+    } catch {
+      return "registry";
+    }
+    return manualKeys.has(normaliseText(value)) ? "manual" : "detected";
+  };
+
+  const prepare = async (input: Checked): Promise<{ session: PseudonymizationSession; preview: Preview }> => {
+    try {
+      const { text, instruction, manual, ignored } = input;
+      const keep = (e: KnownEntity) => !ignored.has(e.value);
+      const detected = [...(await detectedIn(text)), ...(await detectedIn(instruction))].filter(keep);
+      const manualEntities: KnownEntity[] = manual
+        .filter((m) => m.value.trim() !== "")
+        .map((m) => ({ kind: m.kind ?? "other", value: m.value.trim(), literal: true }))
+        .filter(keep);
+      const extra = [...manualEntities, ...detected];
+      const base = pseudonymizerFor(options.knownEntities());
+      const session = base.createSession({ extraEntities: extra });
+      const masked = session.mask(text);
+      const maskedInstruction = session.mask(instruction);
+      const prompt = composePrompt(maskedInstruction, masked);
+      // La última pasada, sobre exactamente lo que va a salir.
+      session.assertClean([SYSTEM_PROMPT, prompt]);
+      assertDetectedRemoved([SYSTEM_PROMPT, prompt], extra, (p) => session.unmask(p).unresolved.length === 0);
+      // Y la vuelta: restaurar lo tapado tiene que dar el original, byte a byte.
+      const doc = marksOf(masked, session);
+      if (doc.text !== text || marksOf(maskedInstruction, session).text !== instruction) throw new Reason("round_trip");
+      const manualKeys = new Set(manualEntities.map((m) => normaliseText(m.value)));
+      const counts: Record<string, number> = {};
+      const marks = doc.marks.map((m, i): Mark => {
+        counts[m.category] = (counts[m.category] ?? 0) + 1;
+        const source = sourceOf(m.value, base, manualKeys);
+        return { ...m, placeholder: doc.placeholders[i] ?? "", source, removable: source === "detected" || source === "manual" };
+      });
+      return { session, preview: { masked, maskedInstruction, prompt, marks, counts } };
+    } catch (error) {
+      throw new GuardError("protection_failed", error);
+    }
+  };
+
+  const restore = (answer: string, session: PseudonymizationSession): Pick<SendResult, "answer" | "restoredMarks" | "unresolved"> => {
+    try {
+      const { marks, text } = marksOf(answer, session);
+      const { text: expected, unresolved } = session.unmask(answer);
+      if (text !== expected) throw new Reason("restore_mismatch");
+      return { answer: text, restoredMarks: marks, unresolved };
+    } catch (error) {
+      throw new GuardError("restore_failed", error);
+    }
+  };
+
+  return {
+    async preview(input) {
+      return (await prepare(checkInput(input, PREVIEW_KEYS))).preview;
+    },
+
+    async send(input, sendOptions) {
+      const checked = checkInput(input, SEND_KEYS);
+      const { model, maxTokens = DEFAULT_MAX_TOKENS, expectedPrompt } = input as SendInput;
+      if (typeof model !== "string" || !MODEL_ID.test(model)) throw invalid("model");
+      if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS_LIMIT) throw invalid("max_tokens");
+      if (checked.instruction.trim() === "") throw invalid("instruction");
+      if (expectedPrompt !== undefined && typeof expectedPrompt !== "string") throw invalid("expected_prompt");
+      if (!isPlainObject(sendOptions)) throw invalid("options");
+      const apiKey: unknown = sendOptions.apiKey;
+      if (typeof apiKey !== "string" || !API_KEY.test(apiKey)) throw new GuardError("not_configured");
+      const requestOptions = checkRequestOptions(sendOptions.requestOptions);
+
+      const { session, preview } = await prepare(checked);
+      if (expectedPrompt !== undefined && expectedPrompt !== preview.prompt) throw new GuardError("preview_mismatch");
+
+      // La petición entera la escribe este paquete: nada de quien llama sale sin pasar por la sesión.
+      const params: MessageParams = {
+        model,
+        max_tokens: maxTokens,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: "user", content: preview.prompt }],
+      };
+      let response: Anthropic.Message;
+      try {
+        response = await createClient(apiKey).messages.create(params, requestOptions);
+      } catch (error) {
+        throw new GuardError("model_failed", error);
+      }
+      const content: readonly unknown[] = Array.isArray(response?.content) ? response.content : [];
+      const raw = content
+        .flatMap((b) =>
+          isPlainObject(b) && b["type"] === "text" && typeof b["text"] === "string" ? [b["text"]] : [],
+        )
+        .join("\n\n");
+      return {
+        model,
+        prompt: preview.prompt,
+        masked: preview.masked,
+        maskedInstruction: preview.maskedInstruction,
+        ...restore(raw, session),
+        stopReason: typeof response?.stop_reason === "string" ? response.stop_reason : null,
+      };
+    },
+  };
+};

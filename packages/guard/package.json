@@ -1,0 +1,17 @@
+{
+  "name": "@pseudoanon/guard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.120.0",
+    "@pseudoanon/name-detector": "workspace:^",
+    "@pseudoanon/pseudonymizer": "workspace:^"
+  }
+}

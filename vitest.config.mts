@@ -15,6 +15,7 @@ export default defineConfig({
     alias: {
       "@pseudoanon/pseudonymizer": src("./packages/pseudonymizer/src/index.ts"),
       "@pseudoanon/name-detector": src("./packages/name-detector/src/index.ts"),
+      "@pseudoanon/guard": src("./packages/guard/src/index.ts"),
     },
   },
 });

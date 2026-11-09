@@ -4,6 +4,7 @@
   "files": [],
   "references": [
     { "path": "packages/pseudonymizer" },
-    { "path": "packages/name-detector" }
+    { "path": "packages/name-detector" },
+    { "path": "packages/guard" }
   ]
 }

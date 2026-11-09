@@ -1,0 +1,239 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/*
+ * Adaptado del test de «punto único» de `model-guard` (email-legaltech).
+ *
+ * Todo lo que sale hacia la IA pasa por este paquete: es lo que garantiza que
+ * se seudonimiza antes de enviar y que, si algo falla, no sale nada. Una
+ * llamada directa desde otro sitio se saltaría esa garantía sin que ningún
+ * otro test lo notara, así que se comprueba sobre el código.
+ *
+ * Buscar las llamadas (`.messages.create(`) no basta: un alias o
+ * `client["messages"]` se escapan. Se corta antes: fuera de este paquete nadie
+ * puede tener el SDK ni ninguna forma de abrir una conexión hacia fuera. Es
+ * un cable trampa, no un análisis: lo que salte hay que mirarlo.
+ *
+ * Las excepciones, una por necesidad y cada una con lo justo:
+ *
+ * - el servidor local tiene que escuchar: solo `http-server.ts` importa
+ *   `node:http`, y solo para crear el servidor (nada de `request` ni `get`);
+ * - abrir el navegador al arrancar lanza un proceso: solo `open-browser.ts`;
+ * - la dirección local (`http://127.0.0.1:…`) se escribe en un único sitio,
+ *   `local-url.ts`;
+ * - la interfaz habla con su propio servidor: solo `apps/web/src/api.ts`
+ *   usa `fetch`, y nunca con una dirección completa.
+ */
+
+const root = fileURLToPath(new URL("../../..", import.meta.url));
+const GUARD_DIR = "packages/guard/src";
+const HTTP_SERVER = "apps/server/src/http-server.ts";
+const OPEN_BROWSER = "apps/server/src/open-browser.ts";
+const LOCAL_URL = "apps/server/src/local-url.ts";
+const WEB_API = "apps/web/src/api.ts";
+
+/**
+ * Formas de abrir una conexión: `fetch` (también `globalThis["fetch"]` o en
+ * otra variable), los módulos de red de Node con o sin `node:` (salvo `http`,
+ * que va aparte), `undici`, `WebSocket`, `XMLHttpRequest`, `EventSource` y
+ * `navigator.sendBeacon`.
+ */
+const OUTBOUND =
+  /\bfetch\b|["'`](?:node:)?(?:https|http2|net|tls|dgram|dns)["'`]|["'`]undici(?:\/[^"'`]*)?["'`]|\bWebSocket\b|\bXMLHttpRequest\b|\bEventSource\b|\bsendBeacon\b/;
+const NODE_HTTP = /["'`](?:node:)?http["'`]/;
+/** En el servidor, de `node:http` solo se puede traer lo necesario para escuchar. */
+const HTTP_IMPORT = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'`](?:node:)?http["'`]/g;
+const HTTP_ALLOWED_NAMES: ReadonlySet<string> = new Set(["createServer", "IncomingMessage", "ServerResponse", "Server"]);
+const URL_LITERAL = /\bhttps?:\/\//i;
+const CHILD_PROCESS = /["'`](?:node:)?child_process["'`]/;
+
+/** Un paquete de Anthropic (`@anthropic-ai/sdk`, `@anthropic-ai/bedrock-sdk`, …) con valor. */
+const ANTHROPIC_MODULE = String.raw`["'\x60]@anthropic-ai\/[^"'\x60]*["'\x60]`;
+const SDK_VALUE_IMPORT = new RegExp(
+  [
+    String.raw`(?:^|[\s;])(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*${ANTHROPIC_MODULE}`,
+    String.raw`(?:^|[\s;])import\s*${ANTHROPIC_MODULE}`,
+    String.raw`\bimport\s*\(\s*${ANTHROPIC_MODULE}`,
+    String.raw`\brequire\s*\(\s*${ANTHROPIC_MODULE}`,
+  ].join("|"),
+  "m",
+);
+const ANTHROPIC_HOST = /api\.anthropic\.com/i;
+
+const SOURCE = /\.(?:[cm]?ts|[cm]?js|tsx|jsx)$/;
+const TEST = /\.test\.[cm]?[jt]sx?$/;
+
+type Rule = { name: string; test: (code: string) => boolean; allowed: (file: string) => boolean };
+
+const insideGuard = (file: string) => file.startsWith(`${GUARD_DIR}/`);
+
+/**
+ * El código sin comentarios de bloque ni líneas de comentario: las cabeceras
+ * de atribución llevan la dirección del proyecto original, y eso no conecta
+ * con nada. Una dirección en una cadena sigue contando.
+ */
+const withoutComments = (code: string): string =>
+  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+/** Si el código importa de `node:http` algo que no sirve solo para escuchar. */
+const httpBeyondListening = (code: string): boolean => {
+  if (!NODE_HTTP.test(code)) return false;
+  const imports = [...code.matchAll(HTTP_IMPORT)];
+  // Cualquier otra forma de traer el módulo (por defecto, `* as`, `require`) da acceso a `request`.
+  const mentions = code.match(new RegExp(NODE_HTTP.source, "g"))?.length ?? 0;
+  if (imports.length !== mentions) return true;
+  return imports.some((m) =>
+    (m[1] ?? "")
+      .split(",")
+      .map((name) => name.trim().replace(/^type\s+/, ""))
+      .filter((name) => name !== "")
+      .some((name) => !HTTP_ALLOWED_NAMES.has(name)),
+  );
+};
+
+const RULES: readonly Rule[] = [
+  { name: "importa el SDK de Anthropic con valor", test: (code) => SDK_VALUE_IMPORT.test(code), allowed: insideGuard },
+  { name: "llama a api.anthropic.com", test: (code) => ANTHROPIC_HOST.test(code), allowed: insideGuard },
+  {
+    name: "abre conexiones hacia fuera",
+    test: (code) => OUTBOUND.test(code),
+    allowed: (f) => insideGuard(f) || f === WEB_API,
+  },
+  {
+    name: "usa node:http",
+    test: (code) => NODE_HTTP.test(code),
+    allowed: (f) => insideGuard(f) || f === HTTP_SERVER,
+  },
+  {
+    name: "usa de node:http algo más que lo necesario para escuchar",
+    test: httpBeyondListening,
+    allowed: insideGuard,
+  },
+  {
+    name: "escribe una dirección http(s)",
+    test: (code) => URL_LITERAL.test(withoutComments(code)),
+    allowed: (f) => insideGuard(f) || f === LOCAL_URL,
+  },
+  { name: "lanza procesos", test: (code) => CHILD_PROCESS.test(code), allowed: (f) => f === OPEN_BROWSER },
+];
+
+const violations = (file: string, code: string): string[] =>
+  RULES.filter((r) => !r.allowed(file) && r.test(code)).map((r) => r.name);
+
+const sourceFiles = (): string[] => {
+  const files: string[] = [];
+  for (const area of ["apps", "packages"]) {
+    let names: string[];
+    try {
+      names = readdirSync(join(root, area));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const src = join(root, area, name, "src");
+      try {
+        if (!statSync(src).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+        if (SOURCE.test(file) && !TEST.test(file)) files.push(relative(root, join(src, file)).split(sep).join("/"));
+      }
+    }
+  }
+  return files;
+};
+
+describe("un único punto de salida hacia la IA", () => {
+  const files = sourceFiles();
+
+  it("encuentra el código del guardián y de los paquetes", () => {
+    expect(files).toContain(`${GUARD_DIR}/guard.ts`);
+    expect(files).toContain("packages/pseudonymizer/src/pseudonymizer.ts");
+    expect(files).toContain("packages/name-detector/src/rampart-edge.ts");
+  });
+
+  it("el comprobador reconoce las formas de saltarse el punto único", () => {
+    const outside = "apps/otra/src/x.ts";
+    const withClient = (call: string) => `import Anthropic from "@anthropic-ai/sdk";\nconst client = new Anthropic();\n${call}`;
+    for (const code of [
+      withClient("const m = client.messages; m.create({"),
+      withClient('client["messages"].create({'),
+      'import { AnthropicBedrock } from "@anthropic-ai/bedrock-sdk";\nnew AnthropicBedrock();',
+      'import * as sdk from "@anthropic-ai/sdk";',
+      'import Anthropic, { type APIError } from "@anthropic-ai/sdk";',
+      'import "@anthropic-ai/sdk/shims/node";',
+      'export { default } from "@anthropic-ai/sdk";',
+      'const { default: Anthropic } = await import("@anthropic-ai/sdk");',
+      'const Anthropic = require("@anthropic-ai/sdk");',
+      'await fetch("https://api.anthropic.com/v1/messages", { method: "POST" });',
+      'const url = "https://API.ANTHROPIC.COM/v1/complete";',
+      "const get = globalThis.fetch;\nawait get(url);",
+      'await globalThis["fetch"](url);',
+      'import { request } from "node:https";',
+      'import net from "node:net";',
+      'import { request } from "undici";',
+      'import { lookup } from "node:dns";',
+      'import tls from "tls";',
+      "const socket = new WebSocket(url);",
+      "const xhr = new XMLHttpRequest();",
+      "navigator.sendBeacon(url, data);",
+      'import { createServer } from "node:http";',
+      'const url = "http://127.0.0.1:8080/";',
+      '// una línea de comentario\nconst url = `https://otro.example/${id}`;',
+      'import { spawn } from "node:child_process";',
+      'const { fork } = require("child_process");',
+    ]) {
+      expect(violations(outside, code), code).not.toEqual([]);
+    }
+  });
+
+  it("el servidor solo puede escuchar: nada de pedir a otros con node:http", () => {
+    expect(violations(HTTP_SERVER, 'import { createServer, type IncomingMessage, type ServerResponse } from "node:http";')).toEqual([]);
+    for (const code of [
+      'import { createServer, request } from "node:http";',
+      'import { get } from "node:http";',
+      'import http from "node:http";',
+      'import * as http from "node:http";',
+      'import { createServer } from "node:http";\nconst http = require("http");',
+      'import { createServer } from "node:http";\nawait fetch("/x");',
+      'import { createServer } from "node:http";\nconst u = "http://otro.es/";',
+    ]) {
+      expect(violations(HTTP_SERVER, code), code).not.toEqual([]);
+    }
+  });
+
+  it("la interfaz solo habla con su servidor, sin direcciones completas", () => {
+    expect(violations(WEB_API, 'await fetch("/api/preview", { method: "POST" });')).toEqual([]);
+    expect(violations(WEB_API, 'await fetch("https://api.anthropic.com/v1/messages");')).not.toEqual([]);
+    expect(violations(WEB_API, 'await fetch("http://evil.example/");')).not.toEqual([]);
+    expect(violations("apps/web/src/App.tsx", 'await fetch("/api/preview");')).not.toEqual([]);
+  });
+
+  it("deja pasar los tipos y el paquete del guardián", () => {
+    const outside = "apps/otra/src/x.ts";
+    for (const code of [
+      'import type Anthropic from "@anthropic-ai/sdk";',
+      'import type { Message } from "@anthropic-ai/sdk/resources/messages";',
+      'import { createGuard, GuardError } from "@pseudoanon/guard";',
+      "const answer = await guard.send({",
+      "// Anthropic no ha podido contestar.",
+      "/*\n * Adaptado de https://github.com/ejemplo/proyecto\n */\nexport const x = 1;",
+      "// Ver https://ejemplo.es/licencia\nexport const y = 2;",
+    ]) {
+      expect(violations(outside, code), code).toEqual([]);
+    }
+    expect(violations(`${GUARD_DIR}/guard.ts`, 'import Anthropic from "@anthropic-ai/sdk";')).toEqual([]);
+    expect(violations(OPEN_BROWSER, 'import { spawn } from "node:child_process";')).toEqual([]);
+    expect(violations(LOCAL_URL, "export const localUrl = (port: number) => `http://127.0.0.1:${port}/`;")).toEqual([]);
+  });
+
+  it("fuera del guardián nadie tiene el SDK ni se conecta a ningún sitio", () => {
+    const offenders = files
+      .map((f) => ({ file: f, rules: violations(f, readFileSync(join(root, f), "utf8")) }))
+      .filter((o) => o.rules.length > 0);
+    expect(offenders).toEqual([]);
+  });
+});

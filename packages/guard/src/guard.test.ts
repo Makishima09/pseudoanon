@@ -1,0 +1,291 @@
+import type { DetectedSpan, NameDetector } from "@pseudoanon/name-detector";
+import { NameDetectorError } from "@pseudoanon/name-detector";
+import type { KnownEntity } from "@pseudoanon/pseudonymizer";
+import { describe, expect, it } from "vitest";
+import { createGuard, GuardError, type GuardOptions, type MessageParams, type MessagesClient } from "./guard.js";
+import { PLACEHOLDER_INSTRUCTION } from "./notices.js";
+
+// Todo ficticio: la empresa, la persona, el NIF (control válido), el correo y el teléfono.
+const ENTITIES: KnownEntity[] = [
+  { kind: "organization", value: "Construcciones Ficticias del Norte S.L." },
+  { kind: "person", value: "INVENTADO PRUEBA, ANDRÉS" },
+  { kind: "tax_id", value: "00000000T" },
+];
+const TEXT =
+  "Andrés Inventado Prueba, de Construcciones Ficticias del Norte S.L. (NIF 00000000T), " +
+  "escribe desde ana@ficticias-norte.es y su móvil es 600 000 000. Lo comentó con Leocadio Quimera. Importe: 1.250,00 €.";
+const SECRETS = ["Andrés Inventado", "Construcciones Ficticias", "00000000T", "ana@ficticias-norte.es", "600 000 000", "Leocadio Quimera"];
+
+/** Un detector falso que marca los valores que se le dicen, allí donde estén. */
+const fakeDetector = (values: readonly string[], score = 0.9): NameDetector & { calls: string[] } => {
+  const calls: string[] = [];
+  return {
+    calls,
+    detect: async (text: string): Promise<DetectedSpan[]> => {
+      calls.push(text);
+      const spans: DetectedSpan[] = [];
+      for (const value of values) {
+        for (let i = text.indexOf(value); i >= 0; i = text.indexOf(value, i + 1)) {
+          spans.push({ kind: "person", start: i, end: i + value.length, score });
+        }
+      }
+      return spans;
+    },
+  };
+};
+
+type Sent = { params: MessageParams; options: unknown; apiKey: string };
+
+/** Un cliente falso: apunta lo que sale y contesta con lo que diga `reply`, que ve el texto enviado. */
+const fakeClient = (reply: (prompt: string) => string = (prompt) => `Resumen: ${prompt}`) => {
+  const sent: Sent[] = [];
+  const createClient = (apiKey: string): MessagesClient => ({
+    messages: {
+      create: async (params, options) => {
+        sent.push({ params, options, apiKey });
+        const prompt = String(params.messages[0]?.content ?? "");
+        return {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: params.model,
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: reply(prompt) }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        } as never;
+      },
+    },
+  });
+  return { createClient, sent };
+};
+
+const guardWith = (overrides: Partial<GuardOptions> = {}) => {
+  const client = fakeClient();
+  const guard = createGuard({
+    knownEntities: () => ENTITIES,
+    detector: fakeDetector(["Leocadio Quimera"]),
+    createClient: client.createClient,
+    ...overrides,
+  });
+  return { guard, ...client };
+};
+
+const SEND = { text: TEXT, instruction: "Resume el documento.", model: "claude-opus-5" } as const;
+const KEY = { apiKey: "sk-ant-ficticia-000" };
+
+const rejection = async (promise: Promise<unknown>): Promise<GuardError> => {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(GuardError);
+    return error as GuardError;
+  }
+  throw new Error("no ha fallado");
+};
+
+describe("preview: lo que saldría, sin llamar a nadie", () => {
+  it("tapa el registro, los identificadores y lo detectado, y deja los importes", async () => {
+    const { guard, sent } = guardWith();
+    const preview = await guard.preview({ text: TEXT });
+    for (const secret of SECRETS) expect(preview.masked).not.toContain(secret);
+    expect(preview.masked).toContain("1.250,00 €");
+    expect(preview.masked).toMatch(/\{\{PERSON_1\}\}/);
+    expect(sent).toEqual([]);
+  });
+
+  it("cada marca dice dónde está en el original, su tipo y su marcador; juntas reconstruyen el texto", async () => {
+    const { guard } = guardWith();
+    const preview = await guard.preview({ text: TEXT });
+    expect(preview.marks.length).toBeGreaterThanOrEqual(6);
+    for (const mark of preview.marks) {
+      expect(TEXT.slice(mark.start, mark.end)).toBe(mark.value);
+      expect(mark.placeholder).toMatch(new RegExp(`^\\{\\{${mark.category}_\\d+\\}\\}$`));
+    }
+    const tax = preview.marks.find((m) => m.value === "00000000T");
+    expect(tax).toMatchObject({ category: "TAX_ID", removable: false });
+    const detected = preview.marks.find((m) => m.value === "Leocadio Quimera");
+    expect(detected).toMatchObject({ category: "PERSON", source: "detected", removable: true });
+    // Sustituir cada marca por su marcador da exactamente lo que sale.
+    let rebuilt = "";
+    let last = 0;
+    for (const m of preview.marks) {
+      rebuilt += TEXT.slice(last, m.start) + m.placeholder;
+      last = m.end;
+    }
+    expect(rebuilt + TEXT.slice(last)).toBe(preview.masked);
+  });
+
+  it("cuenta los datos tapados por tipo", async () => {
+    const { guard } = guardWith();
+    const { counts } = await guard.preview({ text: TEXT });
+    expect(counts["TAX_ID"]).toBe(1);
+    expect(counts["EMAIL"]).toBe(1);
+    expect(counts["PHONE"]).toBe(1);
+    expect(counts["ORG"]).toBe(1);
+    expect(counts["PERSON"]).toBeGreaterThanOrEqual(2);
+  });
+
+  it("una marca manual tapa esa palabra en todo el texto", async () => {
+    const { guard } = guardWith();
+    const text = "El expediente Quercus sigue abierto; Quercus vence en marzo.";
+    const preview = await guard.preview({ text, manual: [{ value: "Quercus", kind: "other" }] });
+    expect(preview.masked).toBe("El expediente {{OTHER_1}} sigue abierto; {{OTHER_1}} vence en marzo.");
+    expect(preview.marks.every((m) => m.source === "manual" && m.removable)).toBe(true);
+  });
+
+  it("desmarcar una detección la deja tal cual; desmarcar un identificador o un cliente no lo destapa", async () => {
+    const { guard } = guardWith();
+    const preview = await guard.preview({ text: TEXT, ignored: ["Leocadio Quimera", "00000000T", "Construcciones Ficticias del Norte S.L."] });
+    expect(preview.masked).toContain("Leocadio Quimera");
+    expect(preview.masked).not.toContain("00000000T");
+    expect(preview.masked).not.toContain("Construcciones Ficticias");
+  });
+
+  it("también tapa la instrucción, con la misma sesión", async () => {
+    const { guard } = guardWith();
+    const preview = await guard.preview({ text: TEXT, instruction: "Escribe a Leocadio Quimera un resumen." });
+    expect(preview.maskedInstruction).not.toContain("Leocadio");
+    const placeholder = preview.marks.find((m) => m.value === "Leocadio Quimera")?.placeholder;
+    expect(preview.maskedInstruction).toContain(placeholder);
+  });
+
+  it("si el detector falla, no hay vista previa: falla cerrado", async () => {
+    const { guard } = guardWith({
+      detector: { detect: async () => Promise.reject(new NameDetectorError("model_unavailable")) },
+    });
+    const error = await rejection(guard.preview({ text: TEXT }));
+    expect(error.code).toBe("protection_failed");
+    expect(error.message).not.toMatch(/Andrés|Leocadio|00000000T/);
+  });
+
+  it("rechaza entradas que no sabe revisar", async () => {
+    const { guard } = guardWith();
+    for (const input of [
+      { text: 3 },
+      { text: "x".repeat(200_001) },
+      { text: "hola", manual: [{ value: "Quercus", kind: "tax_id" }] },
+      { text: "hola", manual: "Quercus" },
+      { text: "hola", ignored: [1] },
+      { text: "hola", extra: true },
+    ]) {
+      const error = await rejection(guard.preview(input as never));
+      expect(error.code, JSON.stringify(input).slice(0, 60)).toBe("invalid_request");
+    }
+  });
+});
+
+describe("send: el único camino hacia la IA", () => {
+  it("envía solo lo tapado, con las instrucciones de marcadores, y restaura la respuesta exacta", async () => {
+    const { guard, sent } = guardWith();
+    const result = await guard.send(SEND, KEY);
+    expect(sent).toHaveLength(1);
+    const wire = JSON.stringify(sent[0]?.params);
+    for (const secret of SECRETS) expect(wire).not.toContain(secret);
+    expect(sent[0]?.params.system).toContain(PLACEHOLDER_INSTRUCTION);
+    expect(sent[0]?.apiKey).toBe(KEY.apiKey);
+    expect(Object.keys(sent[0]?.params ?? {}).sort()).toEqual(["max_tokens", "messages", "model", "system"]);
+    // El cliente falso devuelve lo que recibió: la vuelta tiene que ser exacta.
+    expect(result.answer).toContain(TEXT);
+    expect(result.unresolved).toEqual([]);
+    for (const mark of result.restoredMarks) {
+      expect(result.answer.slice(mark.start, mark.end)).toBe(mark.value);
+    }
+    expect(result.restoredMarks.map((m) => m.value)).toContain("00000000T");
+  });
+
+  it("lo que sale es lo que enseñó la vista previa", async () => {
+    const { guard, sent } = guardWith();
+    const preview = await guard.preview({ text: TEXT, instruction: SEND.instruction });
+    const result = await guard.send({ ...SEND, expectedPrompt: preview.prompt }, KEY);
+    expect(result.prompt).toBe(preview.prompt);
+    expect(sent[0]?.params.messages[0]?.content).toBe(preview.prompt);
+  });
+
+  it("si lo que saldría ya no es lo de la vista previa, no sale nada", async () => {
+    const { guard, sent } = guardWith();
+    const error = await rejection(guard.send({ ...SEND, expectedPrompt: "otra cosa" }, KEY));
+    expect(error.code).toBe("preview_mismatch");
+    expect(sent).toEqual([]);
+  });
+
+  it("si el detector falla, no sale nada", async () => {
+    const { guard, sent } = guardWith({ detector: { detect: async () => Promise.reject(new Error("roto")) } });
+    expect((await rejection(guard.send(SEND, KEY))).code).toBe("protection_failed");
+    expect(sent).toEqual([]);
+  });
+
+  it("si el registro no se puede preparar, no sale nada", async () => {
+    const { guard, sent } = guardWith({ knownEntities: () => [{ kind: "nope", value: "x" } as never] });
+    expect((await rejection(guard.send(SEND, KEY))).code).toBe("protection_failed");
+    expect(sent).toEqual([]);
+  });
+
+  it("sin clave, no sale nada", async () => {
+    const { guard, sent } = guardWith();
+    for (const apiKey of ["", "  ", "con espacio", undefined]) {
+      expect((await rejection(guard.send(SEND, { apiKey } as never))).code).toBe("not_configured");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("solo acepta un modelo con forma de modelo y un máximo de tokens razonable", async () => {
+    const { guard, sent } = guardWith();
+    for (const bad of [{ model: "" }, { model: "claude opus" }, { model: "x".repeat(101) }, { maxTokens: 0 }, { maxTokens: 1.5 }, { maxTokens: 1e9 }]) {
+      expect((await rejection(guard.send({ ...SEND, ...bad }, KEY))).code, JSON.stringify(bad)).toBe("invalid_request");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("las opciones de la petición: solo señal, reintentos y tiempo de espera, en una copia nueva", async () => {
+    const { guard, sent } = guardWith();
+    const signal = new AbortController().signal;
+    const requestOptions = { signal, maxRetries: 0, timeout: 5000 };
+    await guard.send(SEND, { ...KEY, requestOptions });
+    const passed = sent[0]?.options as Record<string, unknown>;
+    expect(passed).not.toBe(requestOptions);
+    expect(Object.getPrototypeOf(passed)).toBe(null);
+    expect({ ...passed }).toEqual(requestOptions);
+  });
+
+  it.each([
+    ["con body", { body: { messages: [] } }],
+    ["con headers", { headers: { "x-otra": "1" } }],
+    ["con query", { query: { a: "1" } }],
+    ["con un getter", Object.defineProperty({}, "timeout", { get: () => 1, enumerable: true })],
+    ["con prototipo", Object.create({ body: "x" }) as object],
+    ["con una señal falsa", { signal: "no" }],
+    ["con un número infinito", { timeout: Infinity }],
+  ])("opciones %s: no sale nada", async (_name, requestOptions) => {
+    const { guard, sent } = guardWith();
+    expect((await rejection(guard.send(SEND, { ...KEY, requestOptions: requestOptions as never }))).code).toBe("invalid_request");
+    expect(sent).toEqual([]);
+  });
+
+  it("si la IA falla, lo dice con su código y sin datos", async () => {
+    const guard = createGuard({
+      knownEntities: () => ENTITIES,
+      createClient: () => ({
+        messages: {
+          create: async () => {
+            throw Object.assign(new Error("401 Andrés Inventado"), { status: 401 });
+          },
+        },
+      }),
+    });
+    const error = await rejection(guard.send(SEND, KEY));
+    expect(error.code).toBe("model_failed");
+    expect(error.status).toBe(401);
+    expect(error.message).not.toContain("Andrés");
+  });
+
+  it("un marcador que la IA se inventa se deja tal cual y se avisa", async () => {
+    const client = fakeClient(() => "Hablé con {{PERSON_99}} y con {{ person_1 }}.");
+    const guard = createGuard({ knownEntities: () => ENTITIES, createClient: client.createClient });
+    const result = await guard.send(SEND, KEY);
+    expect(result.unresolved).toEqual(["{{PERSON_99}}"]);
+    expect(result.answer).toMatch(/^Hablé con \{\{PERSON_99\}\} y con Andrés Inventado Prueba\.$/);
+    expect(result.restoredMarks).toEqual([
+      { start: result.answer.indexOf("Andrés"), end: result.answer.indexOf("Andrés") + "Andrés Inventado Prueba".length, category: "PERSON", value: "Andrés Inventado Prueba" },
+    ]);
+  });
+});
