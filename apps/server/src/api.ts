@@ -172,6 +172,9 @@ export const createApi = (options: ApiOptions): Api => {
 
   const send = async (req: ApiRequest): Promise<ApiResponse> => {
     const input = parseJson(req.body);
+    // Solo sale lo que se ha visto: sin la vista previa no hay envío.
+    if (typeof input["expectedPrompt"] !== "string")
+      throw new BadRequest("No se ha enviado nada: falta la vista previa. Pulsa «Ver lo que sale» y revisa lo que sale antes de enviar.");
     const settings = store.settings();
     // Se apunta lo que va a salir antes de que salga: si no se puede apuntar, no sale.
     let logId: string | undefined;
@@ -289,10 +292,8 @@ export const createApi = (options: ApiOptions): Api => {
       pattern: /^\/api\/status$/,
       open: true,
       methods: {
-        GET: async (req) => {
-          const s = store.settings();
-          return ok({ mode: options.network.mode, needsCode: needsCode(req), hasApiKey: s.apiKey !== null, model: s.model });
-        },
+        // Sin token: solo lo necesario para saber si hay que pedir el código. Ni la clave ni el modelo.
+        GET: async (req) => ok({ mode: options.network.mode, needsCode: needsCode(req) }),
       },
     },
     { pattern: /^\/api\/session$/, open: true, methods: { POST: session } },

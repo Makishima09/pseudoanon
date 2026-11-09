@@ -152,7 +152,8 @@ describe("sesión y origen", () => {
     const res = await call("GET", "/api/status");
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain("sk-ant");
-    expect(res.body).toMatchObject({ mode: "local", needsCode: false, hasApiKey: true });
+    // Sin token, ni si hay clave ni qué modelo: solo lo necesario para saber si pedir el código.
+    expect(res.body).toEqual({ mode: "local", needsCode: false });
   });
 });
 
@@ -171,7 +172,7 @@ describe("vista previa y envío", () => {
 
   it("sin clave, el envío no sale y lo dice en español", async () => {
     const { authed, sent } = await setup();
-    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume." });
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: "x" });
     expect(res.status).toBe(400);
     expect((res.body as { error: { code: string; message: string } }).error).toMatchObject({ code: "not_configured" });
     expect((res.body as { error: { message: string } }).error.message).toMatch(/clave/i);
@@ -198,12 +199,24 @@ describe("vista previa y envío", () => {
   it("si la IA falla, el registro dice que salió (tapado) y el error es comprensible", async () => {
     const { authed } = await setup({ failModel: true });
     await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
-    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume." });
+    const preview = (await authed("POST", "/api/preview", { text: TEXT, instruction: "Resume." })).body as { prompt: string };
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: preview.prompt });
     expect(res.status).toBe(502);
     expect((res.body as { error: { message: string } }).error.message).toMatch(/clave/i);
     const log = (await authed("GET", "/api/log")).body as { entries: { status: string; prompt?: string }[] };
     expect(log.entries[0]).toMatchObject({ status: "error" });
     expect(log.entries[0]?.prompt).not.toContain("00000000T");
+  });
+
+  it("el envío exige la vista previa: sin ella no sale nada", async () => {
+    const { authed, sent } = await setup();
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234" });
+    for (const body of [{ text: TEXT, instruction: "Resume." }, { text: TEXT, instruction: "Resume.", expectedPrompt: 3 }]) {
+      const res = await authed("POST", "/api/send", body);
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { message: string } }).error.message).toMatch(/Ver lo que sale/);
+    }
+    expect(sent).toEqual([]);
   });
 
   it("si la vista previa ya no coincide, no sale nada y queda apuntado como bloqueado, sin texto", async () => {

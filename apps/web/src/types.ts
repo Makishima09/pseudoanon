@@ -46,8 +46,6 @@ export interface ManualMark {
 export interface Status {
   mode: "local" | "lan";
   needsCode: boolean;
-  hasApiKey: boolean;
-  model: string;
 }
 
 export interface PublicSettings {

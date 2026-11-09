@@ -6,7 +6,7 @@ import { LogScreen } from "./components/LogScreen.js";
 import { Notice } from "./components/Notice.js";
 import { SettingsScreen } from "./components/SettingsScreen.js";
 import { Workspace } from "./components/Workspace.js";
-import type { Status } from "./types.js";
+import type { PublicSettings, Status } from "./types.js";
 
 type Screen = "workspace" | "clients" | "log" | "settings";
 
@@ -21,6 +21,7 @@ export const App = () => {
   const [screen, setScreen] = useState<Screen>("workspace");
   const [status, setStatus] = useState<Status | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [hasApiKey, setHasApiKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
@@ -35,16 +36,26 @@ export const App = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void refreshStatus().then((s) => {
-      if (s?.needsCode === true) setNeedsLogin(true);
-    });
-  }, [refreshStatus]);
-
   /** Cualquier pantalla que se encuentre sin sesión en modo red vuelve a pedir el código. */
   const onAuthError = useCallback((e: unknown) => {
     if (e instanceof ApiFailure && e.code === "access_code_required") setNeedsLogin(true);
   }, []);
+
+  // Si hay clave solo se sabe con sesión: el estado público no lo dice.
+  const refreshSettings = useCallback(async () => {
+    try {
+      setHasApiKey((await api.request<PublicSettings>("GET", "/api/settings")).hasApiKey);
+    } catch (e) {
+      onAuthError(e);
+    }
+  }, [onAuthError]);
+
+  useEffect(() => {
+    void refreshStatus().then((s) => {
+      if (s?.needsCode === true) setNeedsLogin(true);
+      else if (s !== null) void refreshSettings();
+    });
+  }, [refreshStatus, refreshSettings]);
 
   if (error !== null && status === null) {
     return (
@@ -62,7 +73,15 @@ export const App = () => {
       </main>
     );
   }
-  if (needsLogin) return <LoginScreen onDone={() => setNeedsLogin(false)} />;
+  if (needsLogin)
+    return (
+      <LoginScreen
+        onDone={() => {
+          setNeedsLogin(false);
+          void refreshSettings();
+        }}
+      />
+    );
 
   return (
     <div className="shell">
@@ -97,11 +116,11 @@ export const App = () => {
 
       <main id="contenido" className="content" tabIndex={-1}>
         {screen === "workspace" && (
-          <Workspace hasApiKey={status.hasApiKey} goToSettings={() => setScreen("settings")} onAuthError={onAuthError} />
+          <Workspace hasApiKey={hasApiKey} goToSettings={() => setScreen("settings")} onAuthError={onAuthError} />
         )}
         {screen === "clients" && <ClientsScreen onAuthError={onAuthError} />}
         {screen === "log" && <LogScreen onAuthError={onAuthError} />}
-        {screen === "settings" && <SettingsScreen onSaved={() => void refreshStatus()} onAuthError={onAuthError} />}
+        {screen === "settings" && <SettingsScreen onSaved={() => void refreshSettings()} onAuthError={onAuthError} />}
       </main>
 
       <footer className="footer">

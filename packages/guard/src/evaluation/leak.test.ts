@@ -13,7 +13,7 @@ import { entitiesFromClients, type ClientRecord } from "../known-entities.js";
  * teléfono y alias) y documentos que los nombran de varias formas, junto con
  * identificadores de terceros que no están en el registro (DNI, NIE, NIF,
  * CIF, IBAN, NUSS, CCC, teléfonos y correos), todos con su dígito de control
- * válido. Lo que saldría hacia la IA tiene que cumplir:
+ * válido, más un DNI con la letra equivocada (una errata también identifica). Lo que saldría hacia la IA tiene que cumplir:
  *
  * 1. ningún identificador válido (las reglas no encuentran nada);
  * 2. ningún valor de un cliente registrado ni de los insertados, comparado
@@ -90,14 +90,14 @@ type Doc = { text: string; secrets: string[] };
 
 /** Un documento que nombra a dos clientes y lleva identificadores de terceros. */
 const makeDoc = (a: Person, b: Person): Doc => {
-  const third = { dni: gen.dni().valid, nie: gen.nie().valid, klm: gen.nifKlm().valid, cif: gen.cif().valid, iban: gen.ibanEs().valid, nuss: gen.nuss().valid, ccc: gen.ccc().valid, mobile: gen.mobile() };
+  const third = { dni: gen.dni().valid, nie: gen.nie().valid, klm: gen.nifKlm().valid, cif: gen.cif().valid, iban: gen.ibanEs().valid, nuss: gen.nuss().valid, ccc: gen.ccc().valid, mobile: gen.mobile(), typo: gen.dni().invalid };
   const aPhone = pick(phoneForms(a.record.phone ?? ""));
   const text = [
     `Contrato de prestación de servicios entre ${pick(b.spoken)} (NIF ${b.record.taxId}) y ${a.spoken[0]}, con documento ${a.record.taxId}.`,
     `${a.spoken[1]} trabaja como administrativa; su número de la Seguridad Social es ${third.nuss}.`,
     `La nómina se ingresa en ${spacedIban(third.iban)} (antes, en la cuenta ${third.ccc}). Importe bruto: 1.250,00 € al mes.`,
     `Contacto: ${a.record.email}, teléfono ${aPhone}. Para la gestoría, llamar al ${phoneForms(third.mobile)[1]}.`,
-    `Comparecen además el NIE ${third.nie}, el NIF ${third.klm} y la sociedad con CIF ${third.cif}; vecino con DNI ${third.dni}.`,
+    `Comparecen además el NIE ${third.nie}, el NIF ${third.klm} y la sociedad con CIF ${third.cif}; vecino con DNI ${third.dni} (en otra hoja, con errata: ${third.typo}).`,
     `Lo comentó ${a.spoken[2] ?? a.spoken[0]} con ${b.spoken[1] ?? b.spoken[0]} el 3 de marzo.`,
     a.partial.line,
     b.partial.line,

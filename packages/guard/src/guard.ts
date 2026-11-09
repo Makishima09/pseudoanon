@@ -301,6 +301,17 @@ const checkRequestOptions = (options: unknown): RequestOptions | undefined => {
 export const composePrompt = (instruction: string, text: string): string =>
   `${instruction.trim()}\n\n<documento>\n${text}\n</documento>`;
 
+/**
+ * Lo que tiene forma de DNI o NIE aunque su letra no cuadre («12345678A»):
+ * una errata sigue identificando a alguien, y tapar de más se restaura. Con
+ * siete cifras también: así se escriben los DNI sin el cero delante. La
+ * letra va pegada, tras un guion o, si es mayúscula, tras un espacio («12345678
+ * a Hacienda» no). Se devuelve compacto y en mayúsculas.
+ */
+const TAX_ID_SHAPE = /(?<![\p{L}\p{N}])(?:\d{7,8}|[XYZxyz][-.]?\d{7})(?:-?[A-Za-z]| [A-Z])(?![\p{L}\p{N}])/gu;
+const compactId = (value: string): string => value.replace(/[\s.-]/g, "").toUpperCase();
+export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
+
 const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
 
 /** Cuántos marcadores de cada tipo lleva un texto. */
@@ -354,8 +365,8 @@ export const createGuard = (options: GuardOptions): Guard => {
   };
 
   /** De dónde viene una marca: así la interfaz sabe qué se puede desmarcar. */
-  const sourceOf = (value: string, base: Pseudonymizer, manualKeys: ReadonlySet<string>): MarkSource => {
-    if (findIdentifiers(value).length > 0) return "rule";
+  const sourceOf = (value: string, base: Pseudonymizer, manualKeys: ReadonlySet<string>, shapes: ReadonlySet<string>): MarkSource => {
+    if (findIdentifiers(value).length > 0 || shapes.has(compactId(value))) return "rule";
     try {
       base.assertClean(value);
     } catch {
@@ -373,7 +384,10 @@ export const createGuard = (options: GuardOptions): Guard => {
         .filter((m) => m.value.trim() !== "")
         .map((m) => ({ kind: m.kind ?? "other", value: m.value.trim(), literal: true }))
         .filter(keep);
-      const extra = [...manualEntities, ...detected];
+      // Con forma de DNI o NIE aunque la letra no cuadre: no se pueden desmarcar.
+      const shapeValues = [...new Set([...taxIdShapes(text), ...taxIdShapes(instruction)])];
+      const shapes = new Set(shapeValues);
+      const extra = [...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })), ...manualEntities, ...detected];
       const base = pseudonymizerFor(options.knownEntities());
       const session = base.createSession({ extraEntities: extra });
       const masked = session.mask(text);
@@ -389,7 +403,7 @@ export const createGuard = (options: GuardOptions): Guard => {
       const counts: Record<string, number> = {};
       const marks = doc.marks.map((m, i): Mark => {
         counts[m.category] = (counts[m.category] ?? 0) + 1;
-        const source = sourceOf(m.value, base, manualKeys);
+        const source = sourceOf(m.value, base, manualKeys, shapes);
         return { ...m, placeholder: doc.placeholders[i] ?? "", source, removable: source === "detected" || source === "manual" };
       });
       return { session, preview: { masked, maskedInstruction, prompt, marks, counts } };

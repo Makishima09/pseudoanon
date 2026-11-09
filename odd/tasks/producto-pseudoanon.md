@@ -133,7 +133,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] W5. Registro de envíos: se apunta antes de llamar a la IA (si no se
     puede, no sale) y se completa con el resultado; `restore_failed`
     también.
-  - [ ] S. Sugerencias: DNI/NIE con letra equivocada también se tapan;
+  - [x] S. Sugerencias: DNI/NIE con letra equivocada también se tapan;
     `/api/status` sin token no dice si hay clave ni el modelo; el envío exige
     `expectedPrompt`.
 
@@ -294,7 +294,20 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   parado después): certificado creado, API por HTTPS, la huella servida es
   la de la consola y Ajustes, origen http rechazado (403). Límite: el
   navegador avisa la primera vez y la protección contra alguien en medio
-  depende de que se compruebe la huella. Commit HASH_PENDIENTE.
+  depende de que se compruebe la huella. Commit `eb007fa`.
+- 09/11/2026, P6 S: lo que tiene forma de DNI o NIE aunque la letra no
+  cuadre (7 u 8 cifras, letra pegada, tras guion o, si es mayúscula, tras
+  espacio) se tapa como TAX_ID y no se puede desmarcar; `/api/status` sin
+  token solo dice el modo y si hace falta código (la interfaz saca si hay
+  clave de `/api/settings`, con sesión); `/api/send` exige `expectedPrompt`
+  (sin él, 400 y no sale nada). La evaluación de fugas añade un DNI con
+  errata por documento. RED: 1 test de `guard.test.ts` (las erratas salían) y
+  2 de `api.test.ts` (el estado decía clave y modelo; el envío sin vista
+  previa no se rechazaba); al añadir la errata a la evaluación salieron 43
+  (los DNI de 7 cifras), corregido. GREEN: 285 tests en 20 ficheros;
+  evaluación con 0 fugas (5.168 marcadores en 200 documentos; 512 en 20 con
+  el detector). Prueba a mano de la interfaz con Chrome sin ventana (puerto
+  4398, parado después): sin errores. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

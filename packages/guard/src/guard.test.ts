@@ -141,6 +141,17 @@ describe("preview: lo que saldría, sin llamar a nadie", () => {
     expect(preview.masked).not.toContain("Construcciones Ficticias");
   });
 
+  it("un DNI o NIE con la letra equivocada también se tapa (una errata sigue identificando), y no se puede desmarcar", async () => {
+    const { guard } = guardWith();
+    const text = "DNI 12345678A (letra mal), nie x1234567a, otro 87654321-b y 11223344 C. Importe: 12345678 euros.";
+    const preview = await guard.preview({ text, ignored: ["12345678A", "x1234567a"] });
+    for (const shape of ["12345678A", "x1234567a", "87654321-b", "11223344 C"]) expect(preview.masked, shape).not.toContain(shape);
+    expect(preview.masked).toContain("12345678 euros");
+    const marks = preview.marks.filter((m) => m.category === "TAX_ID");
+    expect(marks).toHaveLength(4);
+    expect(marks.every((m) => !m.removable && m.source === "rule")).toBe(true);
+  });
+
   it("también tapa la instrucción, con la misma sesión", async () => {
     const { guard } = guardWith();
     const preview = await guard.preview({ text: TEXT, instruction: "Escribe a Leocadio Quimera un resumen." });
