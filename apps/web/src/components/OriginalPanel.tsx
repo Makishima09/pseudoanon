@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
-import { selectionMark } from "../lib/text.js";
+import { selectionMark, suggestManualKind } from "../lib/text.js";
 import type { ManualKind, ManualMark, Mark, Preview } from "../types.js";
 import { Icon } from "./Icon.js";
 import { MarkedDocument } from "./MarkedDocument.js";
@@ -53,7 +53,10 @@ export const OriginalPanel = (props: Props) => {
       setSelection(undefined);
       return;
     }
-    setSelection(selectionMark(sel.toString()));
+    const value = selectionMark(sel.toString());
+    setSelection(value);
+    // Se propone el tipo: «Empresa» si lo parece; si no, «Persona». Se puede cambiar.
+    if (value !== undefined) setKind(suggestManualKind(value));
   };
 
   const addSelection = () => {
@@ -205,7 +208,15 @@ export const OriginalPanel = (props: Props) => {
               <form className="marker__form" onSubmit={addTyped}>
                 <label className="field field--inline field--grow">
                   <span className="field__label">Tapar también</span>
-                  <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Una palabra o un nombre" maxLength={200} />
+                  <input
+                    value={typed}
+                    onChange={(e) => {
+                      setTyped(e.target.value);
+                      if (e.target.value.trim() !== "") setKind(suggestManualKind(e.target.value));
+                    }}
+                    placeholder="Una palabra o un nombre"
+                    maxLength={200}
+                  />
                 </label>
                 <button type="submit" className="button" disabled={selectionMark(typed) === undefined}>
                   Tapar

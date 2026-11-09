@@ -72,3 +72,14 @@ export const selectionMark = (selected: string): string | undefined => {
   const value = selected.replace(/\s+/g, " ").trim();
   return value.length >= 2 && value.length <= 200 ? value : undefined;
 };
+
+const LEGAL_FORM_END = /(?:^|[\s,])(?:s\.?\s?l\.?(?:\s?[ul]\.?)?|s\.?\s?a\.?(?:\s?u\.?)?|s\.?\s?coop\.?|c\.?\s?b\.?|s\.?\s?c\.?|sll|slu|sau|ltd\.?|inc\.?|gmbh|llc)\s*$/iu;
+/** Palabras que suelen ir en el nombre de una empresa y casi nunca en el de una persona. */
+const COMPANY_WORDS =
+  /(?:^|\s)(?:solutions|consulting|consultores|consultoria|asesores|asesoria|gestoria|talleres|construcciones|servicios|grupo|group|hermanos|distribuciones|logistica|logistics|abogados|inversiones|inmobiliaria|transportes|industrias|comercial|holding|partners|studio|labs|systems|technologies|software|ingenieria|agencia|clinica|farmacia|restaurante|hotel|desguaces|asociados)(?:\s|$)/iu;
+
+/** El tipo que se propone para una marca manual: «Empresa» si lo parece; si no, «Persona». */
+export const suggestManualKind = (value: string): "organization" | "person" => {
+  const plain = value.normalize("NFD").replace(/\p{M}/gu, "").trim();
+  return LEGAL_FORM_END.test(plain) || COMPANY_WORDS.test(plain) ? "organization" : "person";
+};

@@ -184,7 +184,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 3. En la interfaz: ventana al pasar, enfocar o pulsar cada dato del
     original; sección «Cómo se ha detectado» con tabla, recuento por método
     y el orden; explicación del proceso en cuatro pasos.
-  - [ ] 4. Tipo por defecto de la marca manual: «Empresa» si parece una
+  - [x] 4. Tipo por defecto de la marca manual: «Empresa» si parece una
     empresa; si no, «Persona».
   - [ ] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
     capturas.
@@ -522,7 +522,15 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   `guard.test.ts` que daba «registro» para «Quimera Logística Supuesta».
   GREEN: 347 tests. Comprobado con Chrome sin ventana (foco dentro de la
   ventanita, Esc vuelve al dato, sin errores, sin desplazamiento lateral).
-  Commit HASH_PENDIENTE.
+  Commit `77ae92b`.
+- 10/11/2026, P9 paso 4 (tipo de la marca manual): al seleccionar o escribir
+  un texto para taparlo, el tipo se propone solo: «Empresa» si acaba en
+  forma jurídica (S.L., SL, S.A., Ltd, GmbH…) o lleva palabras de empresa
+  («Solutions», «Consulting», «Talleres», «Servicios», «Grupo»…); si no,
+  «Persona». Se puede cambiar antes de tapar. RED: el test de
+  `lib/text.test.ts` (`suggestManualKind is not a function`). GREEN: 348
+  tests; comprobado en el navegador sin ventana («MB Ficticia Solutions» →
+  Empresa, «Herminia Supuesta» → Persona). Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

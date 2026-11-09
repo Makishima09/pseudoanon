@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryLabel, countsSummary, placeholderSegments, segmentByMarks, selectionMark } from "./text.js";
+import { categoryLabel, countsSummary, placeholderSegments, segmentByMarks, selectionMark, suggestManualKind } from "./text.js";
 
 // Todo ficticio.
 describe("segmentByMarks", () => {
@@ -77,5 +77,16 @@ describe("selectionMark", () => {
     expect(selectionMark("   ")).toBeUndefined();
     expect(selectionMark("a")).toBeUndefined();
     expect(selectionMark("x".repeat(201))).toBeUndefined();
+  });
+});
+
+describe("suggestManualKind", () => {
+  it("si acaba en forma jurídica o suena a empresa, «Empresa»; si no, «Persona»", () => {
+    for (const v of ["MB Ficticia Solutions", "Talleres Supuestos", "Quimera Ficticia S.L.", "DE PAZ FICTICIA SL", "Imaginaria Consulting Group", "Figurados Ltd"]) {
+      expect(suggestManualKind(v), v).toBe("organization");
+    }
+    for (const v of ["Leocadio Quimera Prado", "Herminia", "Quercus", "Calle Inventada 3"]) {
+      expect(suggestManualKind(v), v).toBe("person");
+    }
   });
 });
