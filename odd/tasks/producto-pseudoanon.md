@@ -121,7 +121,7 @@ la «oficina virtual» y la imagen de la cajita.
     exponencial además del de cada IP, mapa de intentos acotado, código de
     al menos 10 caracteres (o generado), y cambiar el código cierra todas
     las sesiones.
-  - [ ] W2. Modo red cifrado: HTTPS con certificado propio generado en
+  - [x] W2. Modo red cifrado: HTTPS con certificado propio generado en
     `data/` y su huella en Ajustes (o, si no es proporcionado, HTTP
     documentado).
   - [x] W3. Extracción acotada: tamaño descomprimido de docx y pdf, texto
@@ -279,7 +279,22 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   como «pendiente». RED: 2 tests de `store.test.ts` (`startLog` no
   existía), 1 de `guard.test.ts` (sin aviso previo) y 3 de `api.test.ts`
   (`restore_failed` sin apuntar, envío sin registro previo, 500 si fallaba
-  el registro tras enviar). GREEN: 277 tests. Commit HASH_PENDIENTE.
+  el registro tras enviar). GREEN: 277 tests. Commit `86aa021`.
+- 09/11/2026, P6 W2: elegido HTTPS (no solo documentarlo). En modo red, la
+  cajita crea la primera vez un certificado propio (EC P-256, 5 años, con su
+  nombre y sus IP; librería `selfsigned`) en `data/tls/` (clave solo para el
+  usuario), lo reutiliza mientras sea válido y case con su clave, sirve solo
+  por HTTPS (TLS 1.2 o más) y exige origen `https`. La huella SHA-256 sale
+  en la consola y en Ajustes → Red; la guía de la cajita explica cómo
+  comprobarla en el navegador. El test de punto único admite `node:https`
+  solo en `http-server.ts` y solo para escuchar. RED: `tls.test.ts` y el
+  test HTTPS de `http-server.test.ts` sin `./tls.js`, el origen https
+  rechazado en `auth.test.ts` y sin huella en `api.test.ts`. GREEN: 283
+  tests. Prueba a mano del servidor compilado en modo red (puerto 4396,
+  parado después): certificado creado, API por HTTPS, la huella servida es
+  la de la consola y Ajustes, origen http rechazado (403). Límite: el
+  navegador avisa la primera vez y la protección contra alguien en medio
+  depende de que se compruebe la huella. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

@@ -164,6 +164,19 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
             </button>
           </div>
         )}
+        {networkMode === "lan" && (
+          <p className="small muted">
+            En la red de la oficina, pseudoanon va cifrado (https) con un certificado propio que crea este equipo. Como no lo firma
+            ninguna autoridad, el navegador avisa la primera vez: antes de aceptarlo, comprueba que la huella SHA-256 que enseña es
+            la de aquí.
+          </p>
+        )}
+        {settings.tlsFingerprint !== undefined && settings.tlsFingerprint !== null && (
+          <div className="fingerprint">
+            <p className="field__label">Huella del certificado (SHA-256)</p>
+            <p className="code code--wrap">{settings.tlsFingerprint}</p>
+          </div>
+        )}
         {generated !== null && (
           <Notice tone="warning" title="Apunta este código: no se vuelve a enseñar">
             <p className="code">{generated}</p>

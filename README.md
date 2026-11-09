@@ -80,6 +80,10 @@ Dicho claro, para venderlo bien:
   avisa y hay que pegar el texto.
 - **La clave de Anthropic** se guarda en `data/settings.json`, en claro, solo
   legible por el usuario del sistema (donde el sistema lo permite).
+- **El certificado del modo red es propio**, no de una autoridad: el
+  navegador avisa la primera vez y la protección contra alguien en medio
+  depende de que cada persona compruebe la huella. En «solo este equipo» no
+  hay cifrado porque no sale de la máquina.
 - **Sin cuentas de usuario.** En modo red hay un único código de acceso para
   toda la oficina. Quien falle el código muchas veces a propósito puede
   dejar a los demás sin entrar un rato (desde la propia cajita no se pide).
@@ -133,8 +137,10 @@ Monorepo `pnpm` con TypeScript estricto y Node 22:
 | `apps/web` | Interfaz (Vite + React). La sirve el propio servidor. |
 
 **Seguridad del servidor.** Escucha en `127.0.0.1` por defecto. El modo red
-(Ajustes) escucha en la red de la oficina solo si hay código de acceso, y se
-aplica al reiniciar. Cada llamada a la API lleva un token de sesión; se
+(Ajustes) escucha en la red de la oficina solo si hay código de acceso, se
+aplica al reiniciar y va **cifrado (HTTPS)** con un certificado propio que la
+cajita crea la primera vez en `data/tls/`; su huella SHA-256 sale en Ajustes y
+en la consola para comprobarla en el navegador. Cada llamada a la API lleva un token de sesión; se
 comprueban el `Host` y el `Origin` (contra el DNS rebinding y otras webs), hay
 límite de tamaño (2 MB por petición, 10 MB por documento), límite de intentos
 del código (por equipo y para toda la oficina, con bloqueo que se duplica;

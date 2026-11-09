@@ -47,9 +47,21 @@ Con el túnel abierto, en el portátil: **http://127.0.0.1:4317/** → Ajustes:
    cambias, todos los equipos tienen que volver a entrar.
 3. Clientes → importar el CSV del programa de la asesoría.
 
-Después, reinicia pseudoanon en la cajita: ya escucha en la red. La consola
-escribe la dirección (por ejemplo, `http://192.168.1.20:4317/`). Cada equipo de
-la oficina entra con esa dirección y el código.
+Después, reinicia pseudoanon en la cajita: ya escucha en la red, **cifrado
+(https)**. La primera vez crea un certificado propio en `data/tls/` y la
+consola escribe la dirección (por ejemplo, `https://192.168.1.20:4317/`) y la
+**huella SHA-256** del certificado. La huella también sale en Ajustes → Red.
+
+Cada equipo de la oficina entra con esa dirección. Como el certificado no lo
+firma ninguna autoridad, el navegador avisa la primera vez («la conexión no es
+privada»). Antes de aceptarlo, abre los detalles del certificado en el
+navegador y comprueba que su huella SHA-256 es la de la cajita (apúntala en
+papel junto a la cajita). Si coincide, acepta y entra con el código. Si un día
+el navegador vuelve a avisar y la huella es otra, no entres: alguien puede
+estar en medio.
+
+La huella no cambia mientras exista `data/tls/`. Si cambia la IP de la cajita,
+el certificado sigue siendo el mismo (el aviso del navegador no cambia).
 
 ## Que arranque solo (Linux, systemd)
 
@@ -83,10 +95,12 @@ ejecute `node apps\server\dist\main.js` en la carpeta de pseudoanon, con
 ## Cuidados
 
 - **Cortafuegos:** abre el puerto 4317 solo hacia la red de la oficina, nunca
-  hacia internet. pseudoanon no usa https dentro de la oficina: no lo expongas
-  fuera.
-- **Copia de seguridad:** la carpeta `data/` (lleva la clave de Anthropic y el
-  registro de clientes: guárdala cifrada).
+  hacia internet. El https de la oficina usa un certificado propio, pensado
+  para la red interna: no lo expongas fuera.
+- **Copia de seguridad:** la carpeta `data/` (lleva la clave de Anthropic, el
+  registro de clientes y la clave del certificado: guárdala cifrada). Si se
+  pierde `data/tls/`, se crea otro certificado con otra huella y hay que
+  volver a comprobarla en cada equipo.
 - **Actualizar:** `git pull && pnpm install && pnpm build` y reiniciar el
   servicio.
 - **Cambiar el código de acceso:** Ajustes → Red, escribir otro y guardar.

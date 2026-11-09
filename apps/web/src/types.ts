@@ -57,6 +57,8 @@ export interface PublicSettings {
   apiKeyHint: string | null;
   hasAccessCode: boolean;
   restartRequired?: boolean;
+  /** Huella SHA-256 del certificado, si se sirve por HTTPS (modo red). */
+  tlsFingerprint?: string | null;
 }
 
 export interface Client {

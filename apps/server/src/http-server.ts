@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { Api } from "./api.js";
 import { isAllowedRequest } from "./auth.js";
@@ -91,6 +92,8 @@ export interface HttpServerOptions {
   /** La interfaz compilada (`apps/web/dist`). */
   staticDir: string;
   allowedHosts: () => ReadonlySet<string>;
+  /** En modo red: se sirve por HTTPS con este certificado (ver `tls.ts`). */
+  tls?: { key: string; cert: string };
 }
 
 export const createHttpServer = (options: HttpServerOptions): Server => {
@@ -131,7 +134,8 @@ export const createHttpServer = (options: HttpServerOptions): Server => {
     }
   };
 
-  return createServer((req, res) => {
+  const secure = options.tls !== undefined;
+  const handler = (req: IncomingMessage, res: ServerResponse): void => {
     void (async () => {
       const pathname = (req.url ?? "/").split("?")[0] ?? "/";
       const headers = headersOf(req);
@@ -149,7 +153,7 @@ export const createHttpServer = (options: HttpServerOptions): Server => {
           sendJson(res, result.status, result.body);
           return;
         }
-        if (!isAllowedRequest(headers, options.allowedHosts())) {
+        if (!isAllowedRequest(headers, options.allowedHosts(), secure)) {
           sendJson(res, 403, { error: { code: "forbidden", message: "Petición rechazada." } });
           return;
         }
@@ -167,7 +171,11 @@ export const createHttpServer = (options: HttpServerOptions): Server => {
         else res.destroy();
       }
     })();
-  });
+  };
+
+  return options.tls === undefined
+    ? createServer(handler)
+    : (createHttpsServer({ key: options.tls.key, cert: options.tls.cert, minVersion: "TLSv1.2" }, handler) as unknown as Server);
 };
 
 export type { Server };

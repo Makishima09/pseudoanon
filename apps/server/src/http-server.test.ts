@@ -1,11 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as httpsRequest } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import type { TLSSocket } from "node:tls";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ApiRequest } from "./api.js";
 import { createHttpServer } from "./http-server.js";
+import { loadOrCreateCertificate } from "./tls.js";
 
 /*
  * El servidor de verdad, escuchando solo en 127.0.0.1 y en un puerto libre.
@@ -97,5 +100,48 @@ describe("createHttpServer", () => {
   it("con otro host no sirve nada (DNS rebinding)", async () => {
     const { port } = await start();
     expect((await send(port, "GET", "/", { host: "evil.example" })).status).toBe(403);
+  });
+});
+
+describe("createHttpServer en modo red: HTTPS", () => {
+  it("con certificado, sirve por TLS ese certificado y no contesta en claro", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "pseudoanon-tls-"));
+    const tls = await loadOrCreateCertificate(dataDir, { ips: ["127.0.0.1"], names: ["localhost"] });
+    const staticDir = mkdtempSync(join(tmpdir(), "pseudoanon-web-"));
+    writeFileSync(join(staticDir, "index.html"), "<!doctype html><title>pseudoanon</title>");
+    let port = 0;
+    const server = createHttpServer({
+      api: { handle: async () => ({ status: 200, body: { ok: true } }) },
+      staticDir,
+      allowedHosts: () => new Set([`127.0.0.1:${port}`]),
+      tls: { key: tls.key, cert: tls.cert },
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    port = (server.address() as AddressInfo).port;
+    closers.push(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(staticDir, { recursive: true, force: true });
+      rmSync(dataDir, { recursive: true, force: true });
+    });
+    const secure = await new Promise<{ status: number; fingerprint: string; body: string }>((resolve, reject) => {
+      // El certificado es propio: aquí se comprueba su huella en vez de una autoridad.
+      const req = httpsRequest(
+        { host: "127.0.0.1", port, path: "/", headers: { host: `127.0.0.1:${port}`, origin: `https://127.0.0.1:${port}` }, rejectUnauthorized: false },
+        (res) => {
+          const fingerprint = (res.socket as TLSSocket).getPeerX509Certificate()?.fingerprint256 ?? "";
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, fingerprint, body: Buffer.concat(chunks).toString("utf8") }));
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    expect(secure.status).toBe(200);
+    expect(secure.fingerprint).toBe(tls.fingerprint256);
+    expect(secure.body).toContain("pseudoanon");
+    // En claro no hay página: o se corta la conexión o no es un 200.
+    const plain = await send(port, "GET", "/", { host: `127.0.0.1:${port}` }).catch(() => null);
+    expect(plain === null || plain.status !== 200).toBe(true);
   });
 });

@@ -12,6 +12,7 @@
     "@pseudoanon/guard": "workspace:^",
     "jszip": "^3.10.1",
     "mammoth": "^1.13.0",
+    "selfsigned": "^5.5.0",
     "unpdf": "^2.1.0"
   }
 }

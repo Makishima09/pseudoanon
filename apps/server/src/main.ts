@@ -5,6 +5,7 @@ import { createApi } from "./api.js";
 import { createHttpServer, type Server } from "./http-server.js";
 import { appUrl } from "./local-url.js";
 import { openBrowser } from "./open-browser.js";
+import { loadOrCreateCertificate, type TlsMaterial } from "./tls.js";
 import { createStore, type NetworkMode } from "./store.js";
 
 /*
@@ -60,8 +61,27 @@ const main = async (): Promise<void> => {
   const guard = createGuard({ knownEntities: () => entitiesFromClients(store.clients()), detector });
   // Cada vez que se pregunta: si cambia la dirección del equipo en la red, sigue valiendo.
   const allowedHosts = () => allowedHostsFor(mode, port);
-  const api = createApi({ store, guard, network: { mode, allowedHosts } });
-  const server = createHttpServer({ api, staticDir: `${repoRoot}apps/web/dist`, allowedHosts });
+  // En modo red, cifrado: un certificado propio que se crea la primera vez en data/tls.
+  let tls: TlsMaterial | undefined;
+  if (mode === "lan") {
+    const name = hostname().toLowerCase();
+    const ips = Object.values(networkInterfaces())
+      .flatMap((list) => list ?? [])
+      .map((net) => net.address);
+    tls = await loadOrCreateCertificate(`${dataDir}/tls`, { ips: [...new Set(["127.0.0.1", ...ips])], names: ["localhost", name, `${name}.local`] });
+  }
+  const secure = tls !== undefined;
+  const api = createApi({
+    store,
+    guard,
+    network: { mode, allowedHosts, secure, ...(tls === undefined ? {} : { tlsFingerprint: tls.fingerprint256 }) },
+  });
+  const server = createHttpServer({
+    api,
+    staticDir: `${repoRoot}apps/web/dist`,
+    allowedHosts,
+    ...(tls === undefined ? {} : { tls: { key: tls.key, cert: tls.cert } }),
+  });
 
   const bind = mode === "lan" ? "0.0.0.0" : "127.0.0.1";
   try {
@@ -75,11 +95,12 @@ const main = async (): Promise<void> => {
     throw error;
   }
 
-  const url = appUrl("127.0.0.1", port);
+  const url = appUrl("127.0.0.1", port, secure);
   console.log(`pseudoanon está en marcha: ${url}`);
   if (mode === "lan") {
     const lan = [...allowedHosts()].filter((h) => /^\d+\.\d+\.\d+\.\d+:/.test(h) && !h.startsWith("127."));
-    console.log(`En la red de la oficina (con código de acceso): ${lan.map((h) => appUrl(h.split(":")[0] ?? "", port)).join("  ")}`);
+    console.log(`En la red de la oficina (con código de acceso): ${lan.map((h) => appUrl(h.split(":")[0] ?? "", port, true)).join("  ")}`);
+    console.log(`Huella SHA-256 del certificado (compruébala en el navegador): ${tls?.fingerprint256 ?? ""}`);
   }
   console.log("Para cerrarlo, pulsa Ctrl+C en esta ventana.");
 

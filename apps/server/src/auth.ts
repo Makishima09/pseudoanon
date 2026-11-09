@@ -170,11 +170,11 @@ type Headers = Readonly<Record<string, string | undefined>>;
  * origen, tiene que ser el nuestro, en http (la aplicación no usa https en
  * local). Y nunca una petición que el navegador marca como de otro sitio.
  */
-export const isAllowedRequest = (headers: Headers, allowedHosts: ReadonlySet<string>): boolean => {
+export const isAllowedRequest = (headers: Headers, allowedHosts: ReadonlySet<string>, secure = false): boolean => {
   const host = headers["host"]?.toLowerCase();
   if (host === undefined || !allowedHosts.has(host)) return false;
   const origin = headers["origin"];
-  if (origin !== undefined && origin.toLowerCase() !== originOf(host)) return false;
+  if (origin !== undefined && origin.toLowerCase() !== originOf(host, secure)) return false;
   const site = headers["sec-fetch-site"];
   if (site !== undefined && site !== "same-origin" && site !== "none") return false;
   return true;

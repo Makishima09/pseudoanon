@@ -36,16 +36,17 @@ const WEB_API = "apps/web/src/api.ts";
 
 /**
  * Formas de abrir una conexión: `fetch` (también `globalThis["fetch"]` o en
- * otra variable), los módulos de red de Node con o sin `node:` (salvo `http`,
- * que va aparte), `undici`, `WebSocket`, `XMLHttpRequest`, `EventSource` y
- * `navigator.sendBeacon`.
+ * otra variable), los módulos de red de Node con o sin `node:` (salvo `http`
+ * y `https`, que van aparte), `undici`, `WebSocket`, `XMLHttpRequest`,
+ * `EventSource` y `navigator.sendBeacon`.
  */
 const OUTBOUND =
-  /(?<![\w-])fetch\b(?!-)|["'`](?:node:)?(?:https|http2|net|tls|dgram|dns)["'`]|["'`]undici(?:\/[^"'`]*)?["'`]|\bWebSocket\b|\bXMLHttpRequest\b|\bEventSource\b|\bsendBeacon\b/;
-const NODE_HTTP = /["'`](?:node:)?http["'`]/;
-/** En el servidor, de `node:http` solo se puede traer lo necesario para escuchar. */
-const HTTP_IMPORT = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'`](?:node:)?http["'`]/g;
-const HTTP_ALLOWED_NAMES: ReadonlySet<string> = new Set(["createServer", "IncomingMessage", "ServerResponse", "Server"]);
+  /(?<![\w-])fetch\b(?!-)|["'`](?:node:)?(?:http2|net|tls|dgram|dns)["'`]|["'`]undici(?:\/[^"'`]*)?["'`]|\bWebSocket\b|\bXMLHttpRequest\b|\bEventSource\b|\bsendBeacon\b/;
+/** `node:http` y `node:https`: el servidor los usa para escuchar (en modo red, con TLS). */
+const NODE_HTTP = /["'`](?:node:)?https?["'`]/;
+/** En el servidor, de ellos solo se puede traer lo necesario para escuchar. */
+const HTTP_IMPORT = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'`](?:node:)?https?["'`]/g;
+const HTTP_ALLOWED_NAMES: ReadonlySet<string> = new Set(["createServer", "IncomingMessage", "ServerResponse", "Server", "ServerOptions"]);
 const URL_LITERAL = /\bhttps?:\/\//i;
 const CHILD_PROCESS = /["'`](?:node:)?child_process["'`]/;
 
@@ -87,7 +88,8 @@ const httpBeyondListening = (code: string): boolean => {
   return imports.some((m) =>
     (m[1] ?? "")
       .split(",")
-      .map((name) => name.trim().replace(/^type\s+/, ""))
+      // «createServer as createHttpsServer» trae createServer.
+      .map((name) => name.trim().replace(/^type\s+/, "").replace(/\s+as\s+\w+$/, ""))
       .filter((name) => name !== "")
       .some((name) => !HTTP_ALLOWED_NAMES.has(name)),
   );
@@ -197,8 +199,13 @@ describe("un único punto de salida hacia la IA", () => {
 
   it("el servidor solo puede escuchar: nada de pedir a otros con node:http", () => {
     expect(violations(HTTP_SERVER, 'import { createServer, type IncomingMessage, type ServerResponse } from "node:http";')).toEqual([]);
+    expect(violations(HTTP_SERVER, 'import { createServer as createHttpsServer } from "node:https";')).toEqual([]);
     for (const code of [
       'import { createServer, request } from "node:http";',
+      'import { request } from "node:https";',
+      'import { createServer as createHttpsServer, get } from "node:https";',
+      'import { request as createServer } from "node:https";',
+      'import https from "node:https";',
       'import { get } from "node:http";',
       'import http from "node:http";',
       'import * as http from "node:http";',

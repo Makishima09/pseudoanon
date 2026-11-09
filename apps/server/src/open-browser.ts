@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
  */
 export const openBrowser = (url: string): void => {
   // Solo la dirección local de la aplicación: nada que el sistema pudiera interpretar como otra orden.
-  if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/$/.test(url)) return;
+  if (!/^https?:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/$/.test(url)) return;
   const [command, args] =
     process.platform === "win32"
       ? ["cmd", ["/c", "start", "", url]]

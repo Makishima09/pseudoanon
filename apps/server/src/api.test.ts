@@ -242,6 +242,23 @@ describe("ajustes", () => {
     expect(ok.body).toMatchObject({ networkMode: "lan", hasAccessCode: true, restartRequired: true });
   });
 
+  it("en modo red con HTTPS, enseñan la huella del certificado para comprobarla", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
+    dirs.push(dir);
+    const store = await createStore(dir);
+    const api = createApi({
+      store,
+      guard: createGuard({ knownEntities: () => [] }),
+      network: { mode: "lan", allowedHosts: new Set([HOST]), secure: true, tlsFingerprint: "AB:CD" },
+    });
+    const headers = { host: HOST, origin: `https://${HOST}` };
+    const { token } = (await api.handle({ method: "POST", path: "/api/session", headers, body: Buffer.alloc(0), remoteAddress: "127.0.0.1" })).body as { token: string };
+    const res = await api.handle({ method: "GET", path: "/api/settings", headers: { ...headers, "x-session-token": token }, body: Buffer.alloc(0), remoteAddress: "127.0.0.1" });
+    expect(res.body).toMatchObject({ tlsFingerprint: "AB:CD" });
+    // Un origen en claro no vale cuando se sirve por HTTPS.
+    expect((await api.handle({ method: "POST", path: "/api/session", headers: { host: HOST, origin: `http://${HOST}` }, body: Buffer.alloc(0), remoteAddress: "127.0.0.1" })).status).toBe(403);
+  });
+
   it("rechaza campos desconocidos y valores raros", async () => {
     const { authed } = await setup();
     for (const body of [{ otro: 1 }, { model: "claude opus" }, { apiKey: 3 }, { networkMode: "internet" }]) {

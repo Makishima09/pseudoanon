@@ -108,7 +108,7 @@ export const App = () => {
         <p>
           Los datos se tapan en este equipo antes de salir y vuelven en la respuesta. Es seudonimización: lo que sale sigue
           siendo dato personal, y el contexto puede bastar para saber de quién se habla.
-          {status.mode === "lan" ? " Abierto a la red de la oficina con código de acceso." : " Solo accesible desde este equipo."}
+          {status.mode === "lan" ? " Abierto a la red de la oficina con código de acceso y conexión cifrada." : " Solo accesible desde este equipo."}
         </p>
       </footer>
     </div>

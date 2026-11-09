@@ -45,7 +45,14 @@ export interface Api {
 export interface ApiOptions {
   store: Store;
   guard: Guard;
-  network: { mode: NetworkMode; allowedHosts: ReadonlySet<string> | (() => ReadonlySet<string>) };
+  network: {
+    mode: NetworkMode;
+    allowedHosts: ReadonlySet<string> | (() => ReadonlySet<string>);
+    /** Si se sirve por HTTPS (modo red): el origen tiene que ser https. */
+    secure?: boolean;
+    /** La huella SHA-256 del certificado, para enseñarla en Ajustes. */
+    tlsFingerprint?: string;
+  };
   extract?: (fileName: string, bytes: Buffer) => Promise<{ kind: DocumentKind; text: string }>;
   sessions?: Sessions;
   limiter?: CodeLimiter;
@@ -292,7 +299,10 @@ export const createApi = (options: ApiOptions): Api => {
     { pattern: /^\/api\/preview$/, methods: { POST: preview } },
     { pattern: /^\/api\/send$/, methods: { POST: send } },
     { pattern: /^\/api\/extract$/, methods: { POST: extractDocument } },
-    { pattern: /^\/api\/settings$/, methods: { GET: async () => ok(publicSettings(store.settings())), PUT: updateSettings } },
+    {
+      pattern: /^\/api\/settings$/,
+      methods: { GET: async () => ok({ ...publicSettings(store.settings()), tlsFingerprint: options.network.tlsFingerprint ?? null }), PUT: updateSettings },
+    },
     {
       pattern: /^\/api\/clients$/,
       methods: {
@@ -316,7 +326,7 @@ export const createApi = (options: ApiOptions): Api => {
 
   return {
     async handle(req) {
-      if (!isAllowedRequest(req.headers, allowedHosts())) return fail(403, "forbidden", "Petición rechazada: no viene de esta aplicación.");
+      if (!isAllowedRequest(req.headers, allowedHosts(), options.network.secure === true)) return fail(403, "forbidden", "Petición rechazada: no viene de esta aplicación.");
       for (const route of routes) {
         const match = route.pattern.exec(req.path);
         if (match === null) continue;

@@ -125,6 +125,12 @@ describe("isAllowedRequest: host y origen", () => {
     expect(isAllowedRequest({ host: "127.0.0.1:4317", "sec-fetch-site": "same-origin" }, hosts)).toBe(true);
   });
 
+  it("en modo red, con HTTPS, el origen tiene que ser https", () => {
+    const lan = new Set(["192.168.1.20:4317"]);
+    expect(isAllowedRequest({ host: "192.168.1.20:4317", origin: "https://192.168.1.20:4317" }, lan, true)).toBe(true);
+    expect(isAllowedRequest({ host: "192.168.1.20:4317", origin: "http://192.168.1.20:4317" }, lan, true)).toBe(false);
+  });
+
   it("rechaza otro host (DNS rebinding), otro origen y peticiones entre sitios", () => {
     expect(isAllowedRequest({ host: "evil.example:4317" }, hosts)).toBe(false);
     expect(isAllowedRequest({}, hosts)).toBe(false);
