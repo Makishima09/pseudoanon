@@ -211,6 +211,7 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   254 tests en 19 ficheros, `pnpm build` en verde. `pnpm start` probado con
   `PSEUDOANON_NO_OPEN=1` en otro puerto (página y API responden) y parado;
   la apertura del navegador no se ha probado para no dejar ventanas.
+  Commit `dcc2fdf`.
 
 ## Siguiente paso
 
