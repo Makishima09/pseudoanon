@@ -68,6 +68,7 @@ export interface Client {
   email: string;
   phone: string;
   aliases: string[];
+  kind?: "person" | "organization";
 }
 
 export interface LogEntry {

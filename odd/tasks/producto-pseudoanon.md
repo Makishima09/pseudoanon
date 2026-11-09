@@ -162,7 +162,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 2. Área de trabajo: contadores, pasos, leyenda de tipos, tarjetas
     con acciones a la derecha y el mensaje de confianza; se mantiene el
     movimiento de «Ver lo que sale».
-  - [ ] 3. Clientes e Historial como tablas de datos: cabecera fija,
+  - [x] 3. Clientes e Historial como tablas de datos: cabecera fija,
     búsqueda, filtro por tipo, recuento, paginación, estados vacíos,
     confirmación al borrar y cajón de detalle del envío (solo lo tapado).
   - [ ] 4. Ajustes por secciones con ayudas, validación en línea y avisos
@@ -427,7 +427,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   lo tapado, «Copiar respuesta»). Original y lo que sale, lado a lado desde
   1280 px. El movimiento de «Ver lo que sale» sigue igual; el estado ocupado
   de los botones es un aro fijo, sin girar. RED: `lib/workspace.test.ts` sin
-  módulo. GREEN: 320 tests. Commit HASH_PENDIENTE.
+  módulo. GREEN: 320 tests. Commit `0fa2889`.
+- 09/11/2026, P8 paso 3 (tablas): Clientes e Historial como tablas de
+  datos con cabecera fija al desplazar, búsqueda (sin mayúsculas ni
+  tildes), filtro por tipo (persona, empresa, sin determinar) o por
+  resultado, recuento, paginación (25 y 20 filas), filas de relleno del alto
+  final mientras cargan, estados vacíos con icono y una línea, confirmación
+  con `<dialog>` antes de borrar uno o todos, y avisos flotantes en lugar de
+  mensajes sueltos. El historial enseña fecha, modelo, datos tapados y el
+  resultado como distintivo, y un cajón lateral con el detalle: solo el
+  texto tapado (o «No salió nada» si se bloqueó). En el móvil, cada fila es
+  una ficha. El tipo de cliente que se enseña sale del tipo guardado o de
+  las mismas pistas que usa el registro (solo presentación). RED:
+  `lib/tables.test.ts` sin módulo. GREEN: 327 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 
