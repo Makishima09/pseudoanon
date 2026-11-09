@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP hecho (09/11/2026), pendiente de revisión y push. Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -110,7 +110,7 @@ la «oficina virtual» y la imagen de la cajita.
   - código de acceso y comprobación de origen.
 - [x] P4. Interfaz web: la pantalla de tres partes, con marcar y desmarcar,
   y las pantallas de registro de clientes, ajustes y registro de envíos.
-- [ ] P5. Cierre:
+- [x] P5. Cierre:
   - una orden para arrancar (`pnpm start`) y la guía para la cajita;
   - README de venta y técnico, con los límites dichos claramente;
   - una evaluación de fugas con datos ficticios.
@@ -197,8 +197,22 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   instrucción tapada, envío desactivado sin clave, las otras pantallas, móvil
   de 390 px sin desplazamiento lateral y sin errores en la consola. Ojo: un
   test de rendimiento copiado del seudonimizador (2 s de reloj) falló una vez
-  con el equipo cargado y pasó al repetir. El hash va en el commit de P5.
+  con el equipo cargado y pasó al repetir. Commit `d8f4d40`.
+- 09/11/2026, P5 (escritor delegado): `pnpm start` (compila todo y arranca;
+  abre el navegador salvo con `PSEUDOANON_NO_OPEN=1`), README de venta y
+  técnico con los límites, guía de la cajita (`docs/cajita.md`: túnel SSH
+  para el primer ajuste, systemd, cortafuegos) y evaluación de fugas
+  (`packages/guard/src/evaluation/leak.test.ts`): 60 clientes y 200
+  documentos ficticios, 3.400 marcadores, 0 identificadores válidos, 0
+  valores de clientes o insertados, 0 vueltas inexactas, 200 de 200 importes
+  intactos; con el detector de verdad (20 documentos), igual. RED: el
+  evaluador no tenía nada en contra que probar (el guardián ya existía);
+  como control, sin registro ve las fugas de nombres y las cuenta. GREEN:
+  254 tests en 19 ficheros, `pnpm build` en verde. `pnpm start` probado con
+  `PSEUDOANON_NO_OPEN=1` en otro puerto (página y API responden) y parado;
+  la apertura del navegador no se ha probado para no dejar ventanas.
 
 ## Siguiente paso
 
-P5.
+Revisión del propietario, push y una prueba con una clave de Anthropic de
+verdad (los tests usan un cliente falso: el envío real no se ha probado).

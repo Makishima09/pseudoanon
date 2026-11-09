@@ -1,5 +1,187 @@
 # pseudoanon
 
-Seudonimizador local para usar la IA sin que los datos de los clientes salgan de la oficina tal cual.
+**Usa la IA con los documentos de tus clientes sin que sus datos salgan de la
+oficina tal cual.**
 
-Es seudonimización, no anonimización: lo que sale sigue siendo dato personal.
+pseudoanon es una aplicación que corre en el ordenador de la oficina (o en una
+cajita conectada a la red). Pegas un texto o subes un documento, ves de un
+vistazo qué datos se tapan, lo envías a la IA con los datos tapados y recibes
+la respuesta con los datos de vuelta en su sitio.
+
+Es seudonimización: lo que sale sigue siendo dato personal. Reduce mucho lo que
+sale, pero no lo convierte en dato que no se pueda atribuir a nadie (ver
+[Límites](#límites)).
+
+## Para quién
+
+Asesorías, gestorías y despachos pequeños que ya usan la IA (o quieren usarla)
+con nóminas, contratos, escrituras, informes y correos de sus clientes.
+
+## Lo que ve la persona
+
+La pantalla principal tiene tres partes:
+
+1. **Original.** El texto, con cada dato detectado resaltado por tipo
+   (personas, empresas, DNI/NIE/NIF/CIF, n.º de la Seguridad Social, IBAN,
+   cuentas, correos, teléfonos, direcciones). Se puede tapar una palabra más
+   (seleccionándola o escribiéndola) o dejar a la vista un nombre que el
+   detector marcó por error.
+2. **Lo que sale a la IA.** El texto exacto que se enviaría, con marcadores
+   como `{{PERSON_1}}` o `{{TAX_ID_2}}`, y cuántos datos se tapan de cada tipo.
+   Al pulsar «Ver lo que sale», cada dato se convierte en su marcador delante
+   de quien mira.
+3. **Respuesta.** La instrucción («resume», «redacta», «revisa»…) y la
+   respuesta de la IA con los datos restaurados y resaltados.
+
+Además: el **registro de clientes** (se importa un CSV y se tapa siempre lo que
+hay en él), los **ajustes** (clave de Anthropic, modelo, red) y el **registro
+de envíos**, que guarda qué salió, cuándo y con qué modelo, ya tapado, para
+poder demostrarlo.
+
+## Por qué fiarse
+
+- **Todo se hace en el equipo.** La detección (reglas y un modelo de nombres
+  de 1,45 MB que va dentro), la lectura de PDF y Word y el registro de
+  clientes. A internet solo sale la petición a la IA, ya tapada.
+- **Un único punto de salida.** Solo `packages/guard` puede hablar con la IA.
+  Un test revisa todo el código y falla si cualquier otro fichero importa el
+  SDK, abre una conexión o escribe una dirección de internet.
+- **Falla cerrado.** Antes de enviar se vuelve a revisar exactamente lo que va
+  a salir: si queda un identificador, un cliente del registro o un nombre
+  detectado, o si la vuelta no sería exacta, no sale nada y la pantalla lo
+  dice.
+- **Lo que ves es lo que sale.** El envío lleva el texto de la vista previa; si
+  lo que saldría ya no es eso, no se envía.
+- **Los números que no identifican se quedan.** Solo se tapan DNI, NIE, NIF,
+  CIF, NUSS, IBAN, CCC y teléfonos (con su dígito de control cuando lo
+  tienen). Importes, fechas y cifras quedan tal cual.
+- **Evaluación de fugas** con datos ficticios (200 documentos, 60 clientes,
+  más de 3.400 datos tapados): **cero** identificadores válidos y **cero**
+  valores de clientes registrados en lo que sale, y la vuelta es exacta en
+  todos. Ver [Evaluación de fugas](#evaluación-de-fugas).
+
+## Límites
+
+Dicho claro, para venderlo bien:
+
+- **Sigue siendo dato personal.** El contrato de encargo de tratamiento con el
+  proveedor de la IA sigue haciendo falta.
+- **No oculta el significado.** «`{{PERSON_1}}` está de baja por depresión»
+  sigue siendo información sensible, y el contexto (un cargo, un pueblo, una
+  fecha) puede bastar para saber de quién se habla.
+- **Un nombre que no está en el registro puede escaparse.** El detector de
+  nombres encuentra los habituales («María Pérez Gómez») pero no todos: según
+  su ficha, cerca de la mitad de los nombres completos cuando son el único
+  dato, y no marca nombres de pila ni apellidos sueltos. En nuestras pruebas
+  no marcó «Leocadio Quimera Prado». Por eso existen el registro de clientes y
+  la marca manual, y por eso hay que mirar la parte 2 antes de enviar.
+- **Direcciones postales:** solo las que marca el detector o se tapan a mano.
+- **PDF escaneados:** no tienen texto; no hay reconocimiento de imagen. Se
+  avisa y hay que pegar el texto.
+- **La clave de Anthropic** se guarda en `data/settings.json`, en claro, solo
+  legible por el usuario del sistema (donde el sistema lo permite).
+- **Sin cuentas de usuario.** En modo red hay un único código de acceso para
+  toda la oficina.
+
+## Arrancar
+
+Necesitas [Node.js 22](https://nodejs.org/) o más nuevo y `pnpm`
+(`corepack enable` lo activa).
+
+```sh
+pnpm install
+pnpm start
+```
+
+`pnpm start` compila y abre el navegador en **http://127.0.0.1:4317/**. No hay
+que configurar nada para ver lo que sale; para enviar a la IA, pon la clave de
+Anthropic en Ajustes. Para cerrarlo, `Ctrl+C` en la ventana donde se arrancó.
+
+Variables opcionales:
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `PSEUDOANON_PORT` | Otro puerto | `4317` |
+| `PSEUDOANON_DATA_DIR` | Otra carpeta de datos | `data/` en la raíz |
+| `PSEUDOANON_NO_OPEN=1` | No abrir el navegador (la cajita) | se abre |
+
+Para la cajita (un mini servidor para toda la oficina), ver
+[docs/cajita.md](docs/cajita.md).
+
+### El registro de clientes
+
+Un CSV con una primera fila de nombres de columna: `nombre` (o `razón
+social`), y si los hay `NIF`, `correo`, `teléfono` y `alias` (varios,
+separados por `|`). Vale con comas, punto y coma o tabuladores, en UTF-8 o
+como lo guarda Excel. De cada persona se tapan también el nombre con el primer
+apellido y los dos apellidos solos.
+
+## Técnico
+
+Monorepo `pnpm` con TypeScript estricto y Node 22:
+
+| Carpeta | Qué es |
+|---|---|
+| `packages/pseudonymizer` | Reglas con dígito de control, valores conocidos, sesiones y marcadores. Copiado de email-legaltech. |
+| `packages/name-detector` | Rampart Edge (ONNX en WebAssembly) con sus huellas SHA-256 fijadas. Copiado de email-legaltech. |
+| `packages/guard` | El punto único de salida: detecta, tapa, comprueba, llama a Anthropic y restaura. |
+| `apps/server` | Servidor local (`node:http`): API, extracción de documentos, datos en `data/`. |
+| `apps/web` | Interfaz (Vite + React). La sirve el propio servidor. |
+
+**Seguridad del servidor.** Escucha en `127.0.0.1` por defecto. El modo red
+(Ajustes) escucha en la red de la oficina solo si hay código de acceso, y se
+aplica al reiniciar. Cada llamada a la API lleva un token de sesión; se
+comprueban el `Host` y el `Origin` (contra el DNS rebinding y otras webs), hay
+límite de tamaño (2 MB por petición, 10 MB por documento), límite de intentos
+del código y cabeceras de seguridad (CSP sin nada de fuera). La petición a
+Anthropic la escribe entera el guardián, con una dirección fija, y solo deja
+pasar `signal`, `maxRetries` y `timeout` como opciones.
+
+**Modelo.** Por defecto `claude-opus-5` (el que usa email-legaltech para sus
+resúmenes); se cambia en Ajustes.
+
+**Datos.** En `data/` (fuera de git): `settings.json`, `clients.json` y
+`send-log.jsonl`. El registro de envíos guarda solo lo que salió, tapado, o
+«bloqueado» sin texto cuando no salió nada; nunca el original ni la respuesta
+restaurada.
+
+**Comprobaciones.**
+
+```sh
+pnpm test    # vitest: paquetes, servidor, interfaz, punto único y fugas
+pnpm build   # TypeScript de todo y la interfaz con Vite
+```
+
+Los tests no llaman a Anthropic: el cliente se inyecta. Los del servidor HTTP
+escuchan solo en `127.0.0.1`, en un puerto libre.
+
+### Evaluación de fugas
+
+`packages/guard/src/evaluation/leak.test.ts` inventa 60 clientes (personas con
+DNI o NIE, empresas con CIF, con correo, teléfono y alias) y 200 documentos que
+los nombran de varias formas («Nombre Apellido», «Sr. Apellido Apellido», en
+mayúsculas…) junto con identificadores de terceros que no están en el registro
+(DNI, NIE, NIF K/L/M, CIF, IBAN con espacios, NUSS, CCC, móviles en varios
+formatos y correos), todos con control válido. Una IA falsa devuelve lo que
+recibe. Resultado:
+
+| | Solo reglas y registro | Con el detector de nombres |
+|---|---:|---:|
+| Documentos | 200 | 20 |
+| Datos tapados (marcadores) | 3.400 | 340 |
+| Identificadores válidos en lo que sale | 0 | 0 |
+| Valores insertados o de clientes en lo que sale | 0 | 0 |
+| Vueltas que no son exactas | 0 | 0 |
+| Importes conservados | 200 de 200 | 20 de 20 |
+
+Un control del propio evaluador comprueba que sí ve las fugas: sin registro,
+los nombres de los clientes salen y los cuenta.
+
+## Licencias de terceros
+
+- Parte del código de `packages/pseudonymizer` y `packages/name-detector` está
+  adaptado de [reforma-digital](https://github.com/samuelcorsan/reforma-digital)
+  (MIT, Copyright (c) 2026 Reforma Digital contributors). Detalle y texto de
+  la licencia en el `THIRD_PARTY_NOTICES.md` de cada paquete.
+- El modelo Rampart Edge, de National Design Studio, es CC0 1.0
+  (`packages/name-detector/models/rampart-edge/LICENSE`).
