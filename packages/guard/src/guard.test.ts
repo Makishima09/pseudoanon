@@ -3,6 +3,7 @@ import { NameDetectorError } from "@pseudoanon/name-detector";
 import type { KnownEntity } from "@pseudoanon/pseudonymizer";
 import { describe, expect, it } from "vitest";
 import { createGuard, GuardError, type GuardOptions, type MessageParams, type MessagesClient } from "./guard.js";
+import { entitiesFromClients } from "./known-entities.js";
 import { PLACEHOLDER_INSTRUCTION } from "./notices.js";
 
 // Todo ficticio: la empresa, la persona, el NIF (control válido), el correo y el teléfono.
@@ -380,6 +381,15 @@ describe("cómo se ha encontrado cada dato", () => {
     expect(by("Quercus")).toMatchObject({ method: "manual", reason: "Marcado a mano", removable: true });
     expect(by("DE PAZ FICTICIA SL")).toMatchObject({ method: "rule", reason: "Empresa con forma jurídica", removable: true });
     expect(by("41001 Sevilla Este")).toMatchObject({ method: "rule", reason: "Código postal y población", removable: true });
+  });
+
+  it("una parte que coincide con otro cliente del registro no cambia cómo se encontró el dato entero", async () => {
+    // «Quimera» es apellido de un cliente; «Empresa: Quimera Logística Supuesta» se encontró por la etiqueta.
+    const clients = entitiesFromClients([{ name: "QUIMERA PRADO, LEOCADIO" }]);
+    const { guard } = guardWith({ detector: { detect: async () => [] }, knownEntities: () => clients });
+    const preview = await guard.preview({ text: "Empresa: Quimera Logística Supuesta\nLo firmó Leocadio Quimera Prado." });
+    expect(preview.marks.find((m) => m.value === "Quimera Logística Supuesta")).toMatchObject({ method: "label", reason: "Tras «Empresa:»" });
+    expect(preview.marks.find((m) => m.value === "Leocadio Quimera Prado")).toMatchObject({ method: "registry" });
   });
 
   it("lo que sale a la IA no lleva nada de eso: solo el texto tapado", async () => {

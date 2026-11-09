@@ -323,6 +323,7 @@ const TAX_ID_SHAPE = /(?<![\p{L}\p{N}])(?:\d{7,8}|[XYZxyz][-.]?\d{7})(?:-?[A-Za-
 const compactId = (value: string): string => value.replace(/[\s.-]/g, "").toUpperCase();
 export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
 
+const FULL_PLACEHOLDER = /^\{\{[A-Z_]+_\d+\}\}$/;
 const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
 
 const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
@@ -390,12 +391,12 @@ export const createGuard = (options: GuardOptions): Guard => {
     const identifier = findIdentifiers(value)[0];
     if (identifier !== undefined) return identifierOrigin(identifier.kind);
     if (shapes.has(compactId(value))) return SHAPE_ORIGIN;
-    try {
-      base.assertClean(value);
-    } catch {
-      return REGISTRY_ORIGIN;
-    }
-    return origins.of(value) ?? { method: "detector", reason: "Encontrado en este equipo", removable: true };
+    // Del registro, si el registro tapa el dato entero; si solo tapa una parte («Quimera» de otro cliente), manda lo que lo encontró entero.
+    const byRegistry = base.createSession().mask(value);
+    if (FULL_PLACEHOLDER.test(byRegistry)) return REGISTRY_ORIGIN;
+    const found = origins.of(value);
+    if (found !== undefined) return found;
+    return byRegistry !== value ? REGISTRY_ORIGIN : { method: "detector", reason: "Encontrado en este equipo", removable: true };
   };
 
   const prepare = async (input: Checked): Promise<{ session: PseudonymizationSession; preview: Preview }> => {
