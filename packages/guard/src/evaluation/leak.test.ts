@@ -296,3 +296,105 @@ describe("evaluación de fugas: facturas en inglés con datos españoles (P7)", 
     expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, roundTripFailures: 0, amountsKept: 20 });
   }, 120_000);
 });
+
+/*
+ * Nóminas, contratos e informes médicos ficticios (P9). Los nombres son poco
+ * corrientes (el detector no los ve) y no están en el registro: solo se
+ * tapan por las etiquetas del documento («Trabajador:», «D.», «Paciente:»…),
+ * en todo el texto y en sus formas sueltas.
+ */
+const RARE_FIRST = ["Leocadio", "Herminia", "Eustaquio", "Filomena", "Casimiro", "Prudencia"];
+const RARE_LAST = ["Quimera", "Postizo", "Figurado", "Simulada", "Imaginario", "Supuesta", "Ficticio", "Inventado"];
+const STREETS = ["Calle Inventada", "Avenida Ficticia", "Plaza Supuesta", "Camino Imaginario"];
+const COMPANIES_NO_FORM = ["Quimera Logística Ficticia", "Talleres Supuestos", "Figurados del Sur", "Imaginaria Servicios Integrales"];
+
+type LabelDoc = Doc & { kind: string };
+
+const rareName = () => {
+  const first = pick(RARE_FIRST);
+  const l1 = pick(RARE_LAST);
+  let l2 = pick(RARE_LAST);
+  while (l2 === l1) l2 = pick(RARE_LAST);
+  return { first, l1, l2, full: `${first} ${l1} ${l2}` };
+};
+const nafInvalid = () => `${String(10 + int(40))}/${digitsOf(8)}/${String(int(100)).padStart(2, "0")}`;
+
+const makeLabelDoc = (i: number): LabelDoc => {
+  const p = rareName();
+  const company = pick(COMPANIES_NO_FORM);
+  const street = `${pick(STREETS)} ${1 + int(90)}, ${1 + int(6)}º ${pick(["A", "B", "C"])}`;
+  const naf = nafInvalid();
+  const typo = gen.dni().invalid;
+  const kind = ["nomina", "contrato", "informe"][i % 3] as string;
+  if (kind === "nomina") {
+    const text = [
+      `Empresa: ${company}`,
+      `Trabajador: ${p.full}   DNI: ${typo}   Categoría: Oficial de 2ª`,
+      `Nº afiliación S.S.: ${naf}`,
+      `Domicilio: ${street}`,
+      "Periodo: 01/10/2026 - 31/10/2026",
+      "Total devengado: 1.250,00 €",
+      `Recibí, ${p.first} (firma del Sr. ${p.l1}).`,
+    ].join("\n");
+    return { kind, text, secrets: [p.full, p.first, p.l1, company, naf, street, typo] };
+  }
+  if (kind === "contrato") {
+    const text = [
+      `De una parte, ${company}, en adelante, LA EMPRESA.`,
+      `Y de otra, D. ${p.full}, mayor de edad, con domicilio en ${pick(STREETS)}, en adelante, EL TRABAJADOR.`,
+      `Apellidos y nombre: ${`${p.l1} ${p.l2}, ${p.first}`.toUpperCase()}`,
+      `${p.first} se incorpora el 3 de noviembre. El Sr. ${p.l2} percibirá 1.250,00 € al mes.`,
+      `Firmado: ${p.full}`,
+    ].join("\n");
+    return { kind, text, secrets: [p.full, p.first, p.l1, p.l2, `${p.l1} ${p.l2}, ${p.first}`] };
+  }
+  const hc = `HC-2026-${digitsOf(6)}`;
+  const text = [
+    "INFORME MÉDICO",
+    `Paciente: ${p.full}`,
+    `Nº historia clínica: ${hc}`,
+    `NAF: ${naf}`,
+    `Domicilio: ${street}`,
+    `Dña. ${p.first} ${p.l1} acude a consulta. Se recomienda reposo. Coste de la visita: 1.250,00 €.`,
+  ].join("\n");
+  return { kind, text, secrets: [p.full, p.first, p.l1, hc, naf, street] };
+};
+
+const evaluateLabelDocs = async (docs: LabelDoc[], detector?: NameDetector) => {
+  const guard = createGuard({ knownEntities: () => [], createClient: echo, ...(detector ? { detector } : {}) });
+  let leakedSecrets = 0;
+  let roundTripFailures = 0;
+  let placeholders = 0;
+  let amountsKept = 0;
+  const leaksByKind: Record<string, number> = {};
+  for (const doc of docs) {
+    const result = await guard.send({ text: doc.text, instruction: INSTRUCTION, model: "modelo-ficticio" }, { apiKey: "clave-ficticia" });
+    const out = result.prompt;
+    const outPlain = plain(out);
+    const outCompact = compact(out);
+    // Sin separadores solo para lo que lleva cifras: «Figurado» no es una fuga dentro de «Figurados del Sur».
+    const leaks = doc.secrets.filter((s) => containsWords(outPlain, s) || (/\d/.test(s) && compact(s).length >= 6 && outCompact.includes(compact(s)))).length;
+    leakedSecrets += leaks;
+    leaksByKind[doc.kind] = (leaksByKind[doc.kind] ?? 0) + leaks;
+    if (result.answer !== composePrompt(INSTRUCTION, doc.text)) roundTripFailures++;
+    placeholders += out.match(/\{\{[A-Z_]+_\d+\}\}/g)?.length ?? 0;
+    if (out.includes("1.250,00 €")) amountsKept++;
+  }
+  return { documents: docs.length, leakedSecrets, leaksByKind, roundTripFailures, placeholders, amountsKept };
+};
+
+describe("evaluación de fugas: nóminas, contratos e informes médicos por etiquetas (P9)", () => {
+  const docs = Array.from({ length: 60 }, (_, i) => makeLabelDoc(i));
+
+  it("60 documentos sin registro ni detector: los nombres raros, domicilios, NAF, historias y empresas se tapan por las etiquetas", async () => {
+    const r = await evaluateLabelDocs(docs);
+    console.log("Evaluación de fugas (etiquetas, sin detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ leakedSecrets: 0, roundTripFailures: 0, amountsKept: docs.length });
+  });
+
+  it("con el detector de nombres de verdad (12 documentos): igual", async () => {
+    const r = await evaluateLabelDocs(docs.slice(0, 12), createRampartEdgeDetector());
+    console.log("Evaluación de fugas (etiquetas, con detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ leakedSecrets: 0, roundTripFailures: 0, amountsKept: 12 });
+  }, 120_000);
+});

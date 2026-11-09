@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6, P7 y P8 (interfaz de producto profesional) hechos y subidos (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6, P7 y P8 subidos; P9 (cómo se ha detectado cada dato y reglas por etiquetas) en curso (09/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -169,6 +169,25 @@ la «oficina virtual» y la imagen de la cajita.
     flotantes.
   - [x] 5. Comprobación con Chrome sin ventana a 1440 y 390 px, consola y
     desplazamiento lateral; capturas en el scratchpad.
+
+- [ ] P9. Ver cómo se ha encontrado cada dato y reglas por etiquetas del
+  documento (nóminas, contratos, informes médicos, facturas); un commit por
+  paso:
+  - [x] 1. Reglas por etiquetas: el valor tras «Trabajador:», «D.», «Dña.»,
+    «Paciente:», «Domicilio:», «NAF:», «Nº historia clínica:», «Empresa:»…
+    y el nombre antes de «en adelante, EL TRABAJADOR», tapado en todo el
+    texto (con las formas sueltas del nombre); casos en la evaluación de
+    fugas.
+  - [ ] 2. Cada dato tapado lleva cómo se encontró (regla y motivo,
+    registro, etiqueta, IA local con su confianza, marca manual), del
+    guardián a la interfaz; nunca sale hacia la IA.
+  - [ ] 3. En la interfaz: ventana al pasar, enfocar o pulsar cada dato del
+    original; sección «Cómo se ha detectado» con tabla, recuento por método
+    y el orden; explicación del proceso en cuatro pasos.
+  - [ ] 4. Tipo por defecto de la marca manual: «Empresa» si parece una
+    empresa; si no, «Persona».
+  - [ ] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
+    capturas.
 
 ## Criterios de aceptación
 
@@ -460,6 +479,23 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   en la tabla, «Tapar también» con su ancho y búsqueda más corta en el
   móvil. README al día con los nombres nuevos. Tests: 330, `pnpm build` en
   verde. Commit `ad30922`.
+- 09/11/2026, P9 paso 1 (reglas por etiquetas): `packages/guard/src/labels.ts`
+  busca, sin mayúsculas ni tildes y con o sin dos puntos (sin ellos, solo al
+  principio de línea), las etiquetas de persona («Trabajador/a», «Empleado»,
+  «Nombre», «Apellidos y nombre», «Nombre y apellidos», «Paciente»,
+  «Titular», «Representante», «Firmado»), los tratamientos («D.», «Dña.»,
+  «D./Dª», «Don», «Doña»), el nombre antes de «en adelante, EL TRABAJADOR»,
+  el domicilio («Domicilio», «Domicilio social», «Dirección»), afiliación,
+  NAF, NUSS e historia clínica (otro dato), DNI/NIF (aunque no cuadre) y las
+  de empresa («Empresa», «Razón social», «Cliente», «Proveedor»). El valor
+  llega al final de la línea, a la siguiente etiqueta o a una columna; en
+  las personas, a las palabras con mayúscula. Se tapa en todo el texto y, si
+  es una persona, en sus formas sueltas (como las del registro). La
+  evaluación de fugas añade 60 nóminas, contratos e informes ficticios con
+  nombres raros sin registrar. RED: `labels.test.ts` sin módulo; la nueva
+  evaluación con el guardián de antes, 337 fugas (54 con el detector).
+  GREEN: 0 fugas (341 marcadores; 69 con el detector), vuelta exacta, 340
+  tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

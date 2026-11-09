@@ -11,6 +11,8 @@ import {
   type Pseudonymizer,
 } from "@pseudoanon/pseudonymizer";
 import { findPostalAddresses } from "./addresses.js";
+import { findLabeledValues } from "./labels.js";
+import { personForms } from "./known-entities.js";
 import { findLegalFormCompanies, withoutLegalForm } from "./org-names.js";
 import { assertDetectedRemoved, entitiesFromDetections, normaliseText } from "./detected-names.js";
 import { SYSTEM_PROMPT } from "./notices.js";
@@ -394,6 +396,20 @@ export const createGuard = (options: GuardOptions): Guard => {
         .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
         .filter(keep);
       // Empresas con forma jurídica que no están en el registro: con y sin la forma, en cualquier mayúscula.
+      // Lo que va tras una etiqueta del documento («Trabajador:», «D.», «NAF:»…), en todo el texto y, si es una persona, también en sus formas sueltas.
+      const labeled = [...findLabeledValues(text), ...findLabeledValues(instruction)]
+        .map((l): KnownEntity => {
+          if (l.kind !== "person") return { kind: l.kind, value: l.value, literal: true };
+          const forms = personForms(l.value);
+          return {
+            kind: "person",
+            value: l.value,
+            literal: true,
+            ...(forms.aliases.length > 0 ? { aliases: forms.aliases } : {}),
+            ...(forms.capitalizedAliases.length > 0 ? { capitalizedAliases: forms.capitalizedAliases } : {}),
+          };
+        })
+        .filter(keep);
       const companies = [...new Set([...findLegalFormCompanies(text), ...findLegalFormCompanies(instruction)])]
         .map((value): KnownEntity => {
           const bare = withoutLegalForm(value);
@@ -406,6 +422,7 @@ export const createGuard = (options: GuardOptions): Guard => {
         ...detected,
         ...postal,
         ...companies,
+        ...labeled,
       ];
       const base = pseudonymizerFor(options.knownEntities());
       const session = base.createSession({ extraEntities: extra });

@@ -87,6 +87,13 @@ Dicho claro, para venderlo bien:
   registro (botón «Guardar en el registro») o taparlas a mano. Una palabra de
   principio de frase puede quedarse dentro del nombre tapado; es tapar de
   más y vuelve en la respuesta.
+- **Etiquetas del documento:** en nóminas, contratos, informes y facturas se
+  tapa lo que va tras «Trabajador:», «D.», «Dña.», «Paciente:», «Titular:»,
+  «Domicilio:», «NAF:», «Nº historia clínica:», «DNI/NIF:», «Empresa:»,
+  «Cliente:» y otras, y el nombre antes de «en adelante, EL TRABAJADOR»,
+  aunque el detector no lo vea; después, en todo el texto y en sus formas
+  sueltas. Un dato sin etiqueta ni patrón sigue dependiendo del registro, del
+  detector o de la marca manual.
 - **Direcciones postales:** las que marca el detector, alargadas hasta el
   final de la población si llevan código postal, y cualquier código postal de
   5 cifras seguido de palabras con mayúscula. Una calle sin código postal que

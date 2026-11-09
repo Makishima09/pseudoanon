@@ -76,7 +76,7 @@ const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{M}\p{N}'’-]+
  * seudonimizador. Aquí no hay propietario ni despacho que proteger: sus
  * palabras no están en el registro de clientes.
  */
-const personForms = (name: string): { aliases: string[]; capitalizedAliases: string[] } => {
+export const personForms = (name: string): { aliases: string[]; capitalizedAliases: string[] } => {
   const seen = new Set<string>();
   const capitalizedAliases: string[] = [];
   for (const word of wordsOf(name.replace(/,/g, " "))) {
