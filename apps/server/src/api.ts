@@ -263,6 +263,18 @@ export const createApi = (options: ApiOptions): Api => {
     });
   };
 
+  /** Un nombre suelto al registro, desde «Tapar también»: así no hay que volver a marcarlo. */
+  const addClient = async (req: ApiRequest): Promise<ApiResponse> => {
+    const body = parseJson(req.body);
+    for (const key of Object.keys(body)) if (key !== "name" && key !== "kind") throw new BadRequest(`Campo desconocido: ${key}.`);
+    const name = typeof body["name"] === "string" ? body["name"].replace(/\s+/g, " ").trim() : "";
+    if (name.length < 2 || name.length > 200) throw new BadRequest("El nombre tiene que tener entre 2 y 200 caracteres.");
+    const kind = body["kind"] ?? "organization";
+    if (kind !== "person" && kind !== "organization") throw new BadRequest("El tipo tiene que ser persona o empresa.");
+    const { added } = await store.addClients([{ name, kind }]);
+    return ok({ added, total: store.clients().length });
+  };
+
   const importClients = async (req: ApiRequest): Promise<ApiResponse> => {
     const { csv } = parseJson(req.body);
     if (typeof csv !== "string") throw new BadRequest("Falta el contenido del CSV.");
@@ -324,6 +336,7 @@ export const createApi = (options: ApiOptions): Api => {
       pattern: /^\/api\/clients$/,
       methods: {
         GET: async () => ok({ clients: store.clientList() }),
+        POST: addClient,
         DELETE: async () => {
           await store.clearClients();
           return ok({ total: 0 });

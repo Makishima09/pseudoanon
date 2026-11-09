@@ -49,6 +49,13 @@ describe("store", () => {
     expect(store.clientList()).toEqual([]);
   });
 
+  it("guarda el tipo de un cliente si se le da", async () => {
+    const dir = tempDir();
+    const store = await createStore(dir);
+    await store.addClients([{ name: "MB Ficticia Solutions", kind: "organization" }]);
+    expect((await createStore(dir)).clientList()[0]).toMatchObject({ name: "MB Ficticia Solutions", kind: "organization" });
+  });
+
   it("no duplica un cliente que ya está (mismo nombre y NIF)", async () => {
     const store = await createStore(tempDir());
     const ana = { name: "Ana Ficticia", taxId: "00000000T", aliases: [] };

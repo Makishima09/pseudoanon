@@ -93,3 +93,12 @@ describe("entitiesFromClients: una persona nombrada solo en parte", () => {
     expect(maskWith(clients, "Los Talleres del barrio.")).toBe("Los Talleres del barrio.");
   });
 });
+
+describe("entitiesFromClients: el tipo guardado manda", () => {
+  it("una empresa guardada como tal no se parte en palabras aunque no lleve forma jurídica", () => {
+    expect(entitiesFromClients([{ name: "MB Ficticia Solutions", kind: "organization" }])).toEqual([
+      { kind: "organization", value: "MB Ficticia Solutions" },
+    ]);
+    expect(entitiesFromClients([{ name: "Talleres Ficticios SL", kind: "person" }])[0]?.kind).toBe("person");
+  });
+});

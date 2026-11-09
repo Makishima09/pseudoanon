@@ -313,6 +313,19 @@ describe("registro de clientes", () => {
     expect(((await authed("GET", "/api/clients")).body as { clients: unknown[] }).clients).toEqual([]);
   });
 
+  it("guarda un nombre suelto en el registro (desde «Tapar también») y se tapa en lo siguiente", async () => {
+    const { authed } = await setup();
+    const saved = await authed("POST", "/api/clients", { name: "  MB Ficticia Solutions ", kind: "organization" });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ added: 1, total: 1 });
+    expect((await authed("POST", "/api/clients", { name: "MB Ficticia Solutions", kind: "organization" })).body).toMatchObject({ added: 0 });
+    const preview = (await authed("POST", "/api/preview", { text: "Pago a MB Ficticia Solutions y a mb ficticia solutions." })).body as { masked: string };
+    expect(preview.masked).toBe("Pago a {{ORG_1}} y a {{ORG_2}}.");
+    for (const body of [{ name: "" }, { name: "x" }, { name: "y".repeat(201) }, { name: "Ana Ficticia", kind: "otro" }, { name: "Ana", extra: 1 }, { name: 3 }]) {
+      expect((await authed("POST", "/api/clients", body)).status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
   it("un CSV sin columna de nombre se rechaza con el motivo", async () => {
     const { authed } = await setup();
     const res = await authed("POST", "/api/clients/import", { csv: "foo,bar\n1,2" });

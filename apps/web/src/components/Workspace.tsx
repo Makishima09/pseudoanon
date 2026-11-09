@@ -116,6 +116,29 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
     else setIgnored((list) => (list.includes(mark.value) ? list : [...list, mark.value]));
   };
 
+  const [registryBusy, setRegistryBusy] = useState(false);
+  const [registryMessage, setRegistryMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  /** Lo guarda en el registro de clientes (se tapará siempre) y lo tapa ya en este texto. */
+  const saveToRegistry = async (value: string, kind: ManualKind) => {
+    setRegistryBusy(true);
+    setRegistryMessage(null);
+    try {
+      const r = await api.request<{ added: number }>("POST", "/api/clients", { name: value, kind: kind === "person" ? "person" : "organization" });
+      setRegistryMessage({
+        tone: "success",
+        text: r.added > 0 ? `«${value}» guardado en el registro: se tapará siempre.` : `«${value}» ya estaba en el registro.`,
+      });
+      if (manual.some((m) => m.value === value)) void runPreview();
+      else addManual(value, kind);
+    } catch (e) {
+      onAuthError(e);
+      setRegistryMessage({ tone: "error", text: messageOf(e) });
+    } finally {
+      setRegistryBusy(false);
+    }
+  };
+
   const addManual = (value: string, kind: ManualKind) => {
     setIgnored((list) => list.filter((v) => v !== value));
     setManual((list) => (list.some((m) => m.value === value) ? list : [...list, { value, kind }]));
@@ -164,6 +187,9 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
           onEdit={edit}
           onToggleMark={toggleMark}
           onAddManual={addManual}
+          onSaveToRegistry={(value, kind) => void saveToRegistry(value, kind)}
+          registryBusy={registryBusy}
+          registryMessage={registryMessage}
           onRemoveManual={(value) => setManual((list) => list.filter((m) => m.value !== value))}
           onRestoreIgnored={(value) => setIgnored((list) => list.filter((v) => v !== value))}
         />

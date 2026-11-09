@@ -20,6 +20,10 @@ type Props = {
   onEdit: () => void;
   onToggleMark: (mark: Mark) => void;
   onAddManual: (value: string, kind: ManualKind) => void;
+  /** Tapa y guarda en el registro de clientes, para que se tape siempre. */
+  onSaveToRegistry: (value: string, kind: ManualKind) => void;
+  registryBusy: boolean;
+  registryMessage: { tone: "success" | "error"; text: string } | null;
   onRemoveManual: (value: string) => void;
   onRestoreIgnored: (value: string) => void;
 };
@@ -61,6 +65,20 @@ export const OriginalPanel = (props: Props) => {
     props.onAddManual(selection, kind);
     setSelection(undefined);
     window.getSelection()?.removeAllRanges();
+  };
+
+  const saveSelection = () => {
+    if (selection === undefined) return;
+    props.onSaveToRegistry(selection, kind);
+    setSelection(undefined);
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const saveTyped = () => {
+    const value = selectionMark(typed);
+    if (value === undefined) return;
+    props.onSaveToRegistry(value, kind);
+    setTyped("");
   };
 
   const addTyped = (event: FormEvent) => {
@@ -174,9 +192,14 @@ export const OriginalPanel = (props: Props) => {
               </select>
             </label>
             {selection !== undefined ? (
-              <button type="button" className="button" onClick={addSelection}>
-                Tapar «{selection.length > 40 ? `${selection.slice(0, 40)}…` : selection}»
-              </button>
+              <>
+                <button type="button" className="button" onClick={addSelection}>
+                  Tapar «{selection.length > 40 ? `${selection.slice(0, 40)}…` : selection}»
+                </button>
+                <button type="button" className="button button--quiet" onClick={saveSelection} disabled={props.registryBusy}>
+                  Guardar en el registro
+                </button>
+              </>
             ) : (
               <form className="marker__form" onSubmit={addTyped}>
                 <label className="field field--inline field--grow">
@@ -186,9 +209,19 @@ export const OriginalPanel = (props: Props) => {
                 <button type="submit" className="button" disabled={selectionMark(typed) === undefined}>
                   Tapar
                 </button>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  onClick={saveTyped}
+                  disabled={selectionMark(typed) === undefined || props.registryBusy}
+                  title="Lo tapa ahora y lo guarda en el registro de clientes, para que se tape siempre"
+                >
+                  Guardar en el registro
+                </button>
               </form>
             )}
           </div>
+          {props.registryMessage !== null && <Notice tone={props.registryMessage.tone}>{props.registryMessage.text}</Notice>}
 
           {(props.manual.length > 0 || props.ignored.length > 0) && (
             <div className="chips">

@@ -16,6 +16,8 @@ export interface ClientRecord {
   email?: string;
   phone?: string;
   aliases?: readonly string[];
+  /** Si se sabe (guardado a mano desde la interfaz); si no, se deduce del nombre y del NIF. */
+  kind?: "person" | "organization";
 }
 
 const byClients = new WeakMap<readonly ClientRecord[], readonly KnownEntity[]>();
@@ -106,7 +108,7 @@ export const entitiesFromClients = (clients: readonly ClientRecord[]): readonly 
     const name = client.name.trim();
     const taxId = client.taxId?.trim() ?? "";
     if (name !== "") {
-      const kind = kindOfName(name, taxId);
+      const kind = client.kind ?? kindOfName(name, taxId);
       const forms = kind === "person" ? personForms(name) : { aliases: [], capitalizedAliases: [] };
       const aliases = unique([...(client.aliases ?? []), ...forms.aliases], name);
       entities.push({

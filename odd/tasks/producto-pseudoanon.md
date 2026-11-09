@@ -150,7 +150,7 @@ la «oficina virtual» y la imagen de la cajita.
     que no la llevan.
   - [ ] 4. Los casos anteriores, con datos ficticios, en la evaluación de
     fugas.
-  - [ ] 5. «Guardar en el registro» junto a «Tapar también».
+  - [x] 5. «Guardar en el registro» junto a «Tapar también».
 
 ## Criterios de aceptación
 
@@ -360,7 +360,19 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   forma, en cualquier mayúscula, y se puede desmarcar. Las que no llevan
   forma no se adivinan (límite en el README). RED: `org-names.test.ts` sin
   módulo y el test de `guard.test.ts` con «DE PAZ FICTICIA SL» y «MB
-  Ficticia Ltd» a la vista. GREEN: 308 tests. Commit HASH_PENDIENTE.
+  Ficticia Ltd» a la vista. GREEN: 308 tests. Commit `ade87ec`.
+- 09/11/2026, P7 punto 5: junto a «Tapar también» (y al tapar una
+  selección), «Guardar en el registro»: lo tapa ya y lo guarda en el
+  registro de clientes local (`POST /api/clients`, con su tipo: persona o
+  empresa), así se tapa en los textos siguientes. El tipo guardado manda: una
+  empresa sin forma jurídica («MB Ficticia Solutions») no se parte en
+  palabras sueltas. RED: 1 test de `known-entities.test.ts` (el tipo no se
+  usaba), 1 de `store.test.ts` (no se guardaba) y 1 de `api.test.ts` (no
+  existía la ruta). GREEN: 311 tests. Prueba a mano con Chrome sin ventana
+  (puerto 4398, parado después) sobre una factura ficticia con caracteres
+  raros: sin cajas en el original; teléfono, empresa con SL y dirección
+  tapados; «Guardar en el registro» tapa «MB Ficticia Solutions» y aparece
+  en Clientes; sin errores en la consola. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

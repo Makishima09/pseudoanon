@@ -124,6 +124,7 @@ const parseClients = (raw: unknown): StoredClient[] =>
         email: str(r["email"]),
         phone: str(r["phone"]),
         aliases: Array.isArray(r["aliases"]) ? r["aliases"].filter((a): a is string => typeof a === "string") : [],
+        ...(r["kind"] === "person" || r["kind"] === "organization" ? { kind: r["kind"] } : {}),
       },
     ];
   });
@@ -190,6 +191,7 @@ export const createStore = async (dir: string): Promise<Store> => {
             email: c.email?.trim() ?? "",
             phone: c.phone?.trim() ?? "",
             aliases: [...(c.aliases ?? [])],
+            ...(c.kind === undefined ? {} : { kind: c.kind }),
           });
         }
         const added = next.length - clients.length;
