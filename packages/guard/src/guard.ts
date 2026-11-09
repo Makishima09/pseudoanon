@@ -11,6 +11,7 @@ import {
   type Pseudonymizer,
 } from "@pseudoanon/pseudonymizer";
 import { findPostalAddresses } from "./addresses.js";
+import { findLegalFormCompanies, withoutLegalForm } from "./org-names.js";
 import { assertDetectedRemoved, entitiesFromDetections, normaliseText } from "./detected-names.js";
 import { SYSTEM_PROMPT } from "./notices.js";
 
@@ -392,7 +393,20 @@ export const createGuard = (options: GuardOptions): Guard => {
       const postal = [...findPostalAddresses(text), ...findPostalAddresses(instruction)]
         .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
         .filter(keep);
-      const extra = [...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })), ...manualEntities, ...detected, ...postal];
+      // Empresas con forma jurídica que no están en el registro: con y sin la forma, en cualquier mayúscula.
+      const companies = [...new Set([...findLegalFormCompanies(text), ...findLegalFormCompanies(instruction)])]
+        .map((value): KnownEntity => {
+          const bare = withoutLegalForm(value);
+          return { kind: "organization", value, ...(bare !== value && bare.length >= 3 ? { aliases: [bare] } : {}) };
+        })
+        .filter(keep);
+      const extra = [
+        ...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })),
+        ...manualEntities,
+        ...detected,
+        ...postal,
+        ...companies,
+      ];
       const base = pseudonymizerFor(options.knownEntities());
       const session = base.createSession({ extraEntities: extra });
       const masked = session.mask(text);

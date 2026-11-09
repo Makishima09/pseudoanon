@@ -176,6 +176,15 @@ describe("preview: lo que saldría, sin llamar a nadie", () => {
     expect(preview.masked).toBe("Envío a {{ADDRESS_1}}, mañana.");
   });
 
+  it("una empresa con forma jurídica que no está en el registro se tapa, también sin la forma y en otras mayúsculas", async () => {
+    const { guard } = guardWith({ detector: { detect: async () => [] } });
+    const text = "Factura de DE PAZ FICTICIA SL.\nGracias por confiar en DE PAZ FICTICIA. Saludos de De Paz Ficticia y de MB Ficticia Ltd (MB Ficticia).";
+    const preview = await guard.preview({ text });
+    expect(preview.masked).not.toMatch(/paz ficticia|mb ficticia/i);
+    expect(preview.masked.startsWith("Factura de {{ORG_")).toBe(true);
+    expect(preview.marks.filter((m) => m.category === "ORG").every((m) => m.removable)).toBe(true);
+  });
+
   it("también tapa la instrucción, con la misma sesión", async () => {
     const { guard } = guardWith();
     const preview = await guard.preview({ text: TEXT, instruction: "Escribe a Leocadio Quimera un resumen." });

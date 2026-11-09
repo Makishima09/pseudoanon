@@ -145,7 +145,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 2. Direcciones con código postal: el tramo del detector se alarga
     por las palabras con mayúscula de la misma línea, y una regla propia
     (5 cifras y palabras con mayúscula hasta el final de la línea).
-  - [ ] 3. Empresas con forma jurídica (S.L., SL, S.A., Ltd, GmbH…) que no
+  - [x] 3. Empresas con forma jurídica (S.L., SL, S.A., Ltd, GmbH…) que no
     están en el registro, también sin la forma jurídica; sin adivinar las
     que no la llevan.
   - [ ] 4. Los casos anteriores, con datos ficticios, en la evaluación de
@@ -347,7 +347,20 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   San Francisco Cádiz» salía como «{{ADDRESS_1}} Francisco Cádiz»; «41001
   Sevilla Este» sin detector, tal cual). GREEN: 301 tests. Límite: tapa de
   más (un número de 5 cifras seguido de palabras con mayúscula). Commit
-  HASH_PENDIENTE.
+  `c7062cf`.
+- 09/11/2026, P7 punto 3: `packages/guard/src/org-names.ts`. Delante de una
+  forma jurídica (S.L., SL, S.L.U., SLU, S.A., SA, S.A.U., S.Coop., C.B.,
+  S.C., SLL, Ltd, Inc, GmbH, LLC) se toma la racha de palabras con mayúscula
+  de la misma línea: si la palabra pegada a la forma va en mayúsculas, solo
+  palabras en mayúsculas («Factura de DE PAZ FICTICIA SL» → «DE PAZ FICTICIA
+  SL»); si no, palabras con mayúscula y partículas en minúscula, quitando
+  del principio partículas y palabras de documento o de frase («Factura»,
+  «Proveedor», «Emite»…). Si la racha junta dos nombres con «y» o «de»,
+  también vale la parte pegada a la forma. Cada empresa se tapa con y sin la
+  forma, en cualquier mayúscula, y se puede desmarcar. Las que no llevan
+  forma no se adivinan (límite en el README). RED: `org-names.test.ts` sin
+  módulo y el test de `guard.test.ts` con «DE PAZ FICTICIA SL» y «MB
+  Ficticia Ltd» a la vista. GREEN: 308 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

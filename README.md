@@ -76,7 +76,17 @@ Dicho claro, para venderlo bien:
   dato, y no marca nombres de pila ni apellidos sueltos. En nuestras pruebas
   no marcó «Leocadio Quimera Prado». Por eso existen el registro de clientes y
   la marca manual, y por eso hay que mirar la parte 2 antes de enviar.
-- **Direcciones postales:** solo las que marca el detector o se tapan a mano.
+- **Empresas fuera del registro:** se tapan las que llevan forma jurídica
+  (S.L., SL, S.L.U., S.A., S.A.U., S.Coop., C.B., S.C., SLL, Ltd, Inc, GmbH,
+  LLC), también sin ella en el resto del texto. Las que no la llevan («MB
+  Solutions», un nombre comercial) no se adivinan: hay que tenerlas en el
+  registro (botón «Guardar en el registro») o taparlas a mano. Una palabra de
+  principio de frase puede quedarse dentro del nombre tapado; es tapar de
+  más y vuelve en la respuesta.
+- **Direcciones postales:** las que marca el detector, alargadas hasta el
+  final de la población si llevan código postal, y cualquier código postal de
+  5 cifras seguido de palabras con mayúscula. Una calle sin código postal que
+  el detector no vea hay que taparla a mano.
 - **PDF escaneados:** no tienen texto; no hay reconocimiento de imagen. Se
   avisa y hay que pegar el texto.
 - **La clave de Anthropic** se guarda en `data/settings.json`, en claro, solo
