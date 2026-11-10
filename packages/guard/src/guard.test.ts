@@ -174,6 +174,34 @@ describe("preview: lo que saldría, sin llamar a nadie", () => {
     expect((await guard.preview({ text: plain })).masked).toBe(plain);
   });
 
+  it("un DNI o NIE con la letra equivocada se tapa con varios espacios, espacios finos o un invisible junto a la palabra, y vuelve exacto", async () => {
+    const { guard, sent } = guardWith();
+    // La letra buena de 12345678 es la Z: todos llevan la letra mal.
+    const written = [
+      "DNI 12  345  678 A, pendiente.",
+      "DNI 12   345   678   A, pendiente.",
+      "DNI 12345678  A, pendiente.",
+      "NIE X  1234567  A, pendiente.",
+      "DNI 12 345 678 A, pendiente.",
+      "DNI 12 345 678-A, pendiente.",
+      "DNI 12 345 678 A, pendiente.",
+      "DNI 12 ​345 678 A, pendiente.",
+      "DNI​12345678A, pendiente.",
+      "DNI 12345678A​pendiente.",
+    ];
+    for (const text of written) {
+      const preview = await guard.preview({ text });
+      expect(preview.masked, text).not.toMatch(/\d{3}/);
+      expect(preview.counts["TAX_ID"], text).toBe(1);
+      const result = await guard.send({ ...SEND, text }, KEY);
+      expect(result.answer, text).toContain(text);
+      expect(String(sent.at(-1)?.params.messages[0]?.content), text).not.toMatch(/\d{3}/);
+    }
+    // Ni un importe ni una fecha, tampoco con espacios finos o dobles.
+    const plain = "Importe: 1 234 567 €, 12  345  678 euros y 1.250,00 €. Fecha: 12.03.2024.";
+    expect((await guard.preview({ text: plain })).masked).toBe(plain);
+  });
+
   it("una dirección con código postal se tapa entera aunque el detector solo marque el principio, y vuelve exacta", async () => {
     const text = "Bill to: Calle Inventada 7\n94103 San Francisco Cádiz\nTotal: 1.250,00 €";
     const { guard, sent } = guardWith({

@@ -217,7 +217,13 @@ export type KnownValueMatcher = {
   keyForIdentifier(normalized: string): { key: string; kind: KnownEntityKind } | undefined;
 };
 
-const SOFT_SEPARATOR = /[  .\-/]/;
+/**
+ * Lo que puede separar los trozos de un código sin cortarlo, hasta tres
+ * seguidos: espacios (también duros, de cifra o finos, como en las reglas),
+ * puntos, guiones o barras.
+ */
+const SOFT_SEPARATOR = /[ \u00A0\u2007\u2009\u202F.\-/]/;
+const MAX_SOFT_SEPARATORS = 3;
 const ALNUM = /[\p{L}\p{N}]/u;
 /** Lo que forma palabra, como en `TOKEN`. */
 const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
@@ -528,7 +534,7 @@ export function createKnownValueMatcher(
         offsets.push(i);
         separators = 0;
         broken = false;
-      } else if (SOFT_SEPARATOR.test(c) && separators < 2) {
+      } else if (SOFT_SEPARATOR.test(c) && separators < MAX_SOFT_SEPARATORS) {
         separators++;
       } else if (!broken) {
         parts.push(BREAK);

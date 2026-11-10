@@ -319,16 +319,25 @@ export const composePrompt = (instruction: string, text: string): string =>
  * letra va pegada, tras un guion o un punto o, si es mayúscula, tras un
  * espacio («12345678 a Hacienda» no). Las cifras pueden ir en grupos de millar
  * con puntos o espacios («12.345.678-A», «12 345 678 A») y la X, Y o Z, seguida
- * de un guion, un punto o un espacio («X 1234567 A»). Los caracteres invisibles
- * de formato (Cf) no cortan la forma: se busca sin ellos. Se devuelve compacto
- * y en mayúsculas.
+ * de un guion, un punto o un espacio («X 1234567 A»). Donde cabe un espacio
+ * caben de uno a tres, también duros, de cifra o finos, como en la regla del
+ * DNI («12  345  678 A»). Los caracteres invisibles de formato (Cf) pueden ir
+ * entre las cifras o en los separadores sin cortar la forma; junto a una
+ * palabra, la separan de ella («DNI», invisible, «12345678A»). Se devuelve
+ * compacto y en mayúsculas.
  */
-const TAX_ID_SHAPE =
-  /(?<![\p{L}\p{N}])(?:\d{7,8}|\d{1,2}(?:[.  ]\d{3}){2}|[XYZxyz][-.  ]?(?:\d{7}|\d(?:[.  ]\d{3}){2}))(?:[-.]?[A-Za-z]|[  ][A-Z])(?![\p{L}\p{N}])/gu;
-const INVISIBLES = /\p{Cf}/gu;
-const compactId = (value: string): string => value.replace(/[\s.-]/g, "").toUpperCase();
-export const taxIdShapes = (text: string): string[] =>
-  [...text.replace(INVISIBLES, "").matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
+const CF = "\\p{Cf}*";
+const SHAPE_SPACES = `${CF}(?:[ \\u00A0\\u2007\\u2009\\u202F]${CF}){1,3}`;
+const SHAPE_THOUSANDS = `(?:${CF}\\.${CF}|${SHAPE_SPACES})`;
+const SHAPE_GROUPS = `(?:${SHAPE_THOUSANDS}\\d(?:${CF}\\d){2}){2}`;
+const TAX_ID_SHAPE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:\\d(?:${CF}\\d){6,7}|\\d(?:${CF}\\d)?${SHAPE_GROUPS}|` +
+    `[XYZxyz](?:${CF}[-.]${CF}|${SHAPE_SPACES}|${CF})(?:\\d(?:${CF}\\d){6}|\\d${SHAPE_GROUPS}))` +
+    `(?:${CF}(?:[-.]${CF})?[A-Za-z]|${SHAPE_SPACES}[A-Z])(?![\\p{L}\\p{N}])`,
+  "gu",
+);
+const compactId = (value: string): string => value.replace(/[\s.\-\p{Cf}]/gu, "").toUpperCase();
+export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
 
 const FULL_PLACEHOLDER = /^\{\{[A-Z_]+_\d+\}\}$/;
 const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
