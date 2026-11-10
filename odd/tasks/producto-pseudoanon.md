@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 a P12 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 a P13 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -228,6 +228,14 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 2. Rayas (`---`, `***`, `___`) como `<hr>`.
   - [x] 3. «Copiar respuesta» en HTML con estilos en línea y escapado, y en
     texto (tabuladores entre celdas); si no se puede, solo texto.
+
+- [x] P13. Dos hallazgos de la prueba E2E sin ventana:
+  - [x] 1. Clientes del registro con signos entre las palabras («|», «´»,
+    «–», «:», «;»…): se tapan escritos igual, sin la forma jurídica y en
+    sus formas en parte, y vuelven exactos; lo que no se puede buscar es un
+    error, no un valor que se ignora.
+  - [x] 2. Importes de las tablas de la respuesta sin partir antes del «€»
+    en el móvil.
 
 ## Criterios de aceptación
 
@@ -796,11 +804,45 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   reescrito con los casos nuevos, 17 fallos (`answerBlocks is not a
   function`). GREEN: 412 tests en 30 ficheros; `pnpm build` sin errores.
   Commit `c0a88ea`.
+- 10/11/2026, P13 (escritor delegado, una ruta): dos hallazgos de la
+  prueba E2E sin ventana.
+  - 1, privacidad: con el cliente «Talleres Ribera | Norte S.L.» en el
+    registro, «Empresa: Talleres Ribera | Norte S.L.» salía sin tapar.
+    Causa: el buscador parte cada valor en palabras quitando todos los
+    signos, pero en el texto solo une dos palabras si entre ellas hay
+    signos de una lista fija (`GAP`, de uno a seis caracteres), así que un
+    valor con otro signo entre sus palabras no se encontraba nunca, ni
+    escrito igual (`packages/pseudonymizer/src/known-values.ts`, `GAP` y
+    `joined` en `findPhrases`). Afectaba a todo signo fuera de la lista:
+    `|`, `:`, `;`, `!`, `?`, `¡`, `¿`, `#`, `*`, `´` («O´Neill»), `‘`, la
+    raya y el guion largo («García – López»), `…`, `€`, `>`… y a más de
+    seis espacios. `&`, `()`, `'`, `+`, `/`, `,`, `.` y `-` ya unían.
+    Arreglo: cada lista une también por los signos que llevan sus propios
+    valores, con su largo (se tapa de más, nunca de menos); las formas
+    `literal` no cambian. Un «\0» entre palabras (lo que tapa los
+    marcadores) es una opción inválida, no un valor que se ignora. Además,
+    una empresa que sin la forma jurídica queda por debajo de la longitud
+    mínima («J&J S.L.») tampoco se encontraba nunca: ahora se busca con
+    ella. El test «sin `literal` no se encuentran» pasa a «también se
+    encuentran», porque recogía justo este fallo.
+    RED: 16 fallos en los tests «P13» de `pseudonymizer.test.ts` (14
+    empresas ficticias, todos los signos ASCII y unos cuantos Unicode,
+    personas con «´» y «–», «J&J S.L.» y «MB S.L.», el «\0»),
+    `known-entities.test.ts` (el camino del registro: escrito igual, sin
+    la forma jurídica, personas con un solo marcador en cada forma) y
+    `guard.test.ts` (envío sin etiqueta delante; la respuesta los devuelve).
+    Cada caso comprueba que tapar y restaurar da el original. GREEN.
+    Commit `30007c0`.
+  - 2: `white-space: nowrap` en `.answer-table .align-right`
+    (`apps/web/src/styles.css`): «1.450,00 €» ya no se parte a 375 px. Solo
+    CSS, sin test. Commit `b3ed628`.
+  GREEN: 444 tests en 30 ficheros; `pnpm build` sin errores; el guion de la
+  prueba E2E da `{{ORG_1}}` con y sin `|`.
 
 ## Siguiente paso
 
 Reiniciar el pseudoanon del propietario (127.0.0.1:4317) para que sirva la
-versión con P12. El envío real a Claude ya está probado y funciona
+versión con P13. El envío real a Claude ya está probado y funciona
 (10/11/2026: 6 datos restaurados; el registro solo guarda marcadores).
 Pendiente de probar con medios reales: el modo red desde otro equipo de la
 oficina.
