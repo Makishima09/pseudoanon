@@ -86,3 +86,21 @@ describe("findLabeledValues: identificadores con texto detrás (P10-2)", () => {
     expect(values("DNI/NIF: 12345678A, expedido en Sevilla el 3 de mayo")).toEqual([["tax_id", "12345678A", "DNI/NIF:"]]);
   });
 });
+
+describe("findLabeledValues: valores en minúscula y en la línea siguiente (P10-6)", () => {
+  it("domicilio, dirección y empresa aunque empiecen en minúscula", () => {
+    expect(values("Domicilio: c/ Inventada 7, 3º A")).toEqual([["address", "c/ Inventada 7, 3º A", "Domicilio:"]]);
+    expect(values("Dirección: avda. de la Ficción 12")).toEqual([["address", "avda. de la Ficción 12", "Dirección:"]]);
+    expect(values("Empresa: talleres supuestos del sur")).toEqual([["organization", "talleres supuestos del sur", "Empresa:"]]);
+  });
+
+  it("tras una etiqueta sola al final de la línea, el valor de la línea siguiente", () => {
+    expect(values("Trabajador:\nLEOCADIO QUIMERA")).toEqual([["person", "LEOCADIO QUIMERA", "Trabajador:"]]);
+    expect(values("Domicilio:\n   Calle Inventada 4, bajo")).toEqual([["address", "Calle Inventada 4, bajo", "Domicilio:"]]);
+    expect(values("NAF:\n28/12345678/90")).toEqual([["other", "28/12345678/90", "NAF:"]]);
+  });
+
+  it("si la línea siguiente es otra etiqueta, no se toma como valor", () => {
+    expect(values("Nombre:\nTrabajador: Leocadio Ficticio")).toEqual([["person", "Leocadio Ficticio", "Trabajador:"]]);
+  });
+});

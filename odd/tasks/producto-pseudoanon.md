@@ -202,7 +202,7 @@ la «oficina virtual» y la imagen de la cajita.
     sin agrupar tras una palabra de teléfono.
   - [ ] 5. CIF, NIF K/L/M y NUSS con el control equivocado, también tapados
     (nunca importes).
-  - [ ] 6. Valores de etiqueta en minúscula y en la línea siguiente a una
+  - [x] 6. Valores de etiqueta en minúscula y en la línea siguiente a una
     etiqueta sola.
   - [ ] 7. Las comprobaciones finales no miran el texto fijo del sistema
     contra el registro ni lo detectado.
@@ -619,7 +619,16 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   pasaba de 32 caracteres (`packages/guard/src/labels.ts`). RED: el test
   «P10-2» de `labels.test.ts` («NAF: 28/12345678/90 Grupo de cotización 7»
   y «Nº historia clínica: HC-2026-123456 Servicio de Cardiología» no daban
-  nada). GREEN: 358 tests. Commit HASH_PENDIENTE.
+  nada). GREEN: 358 tests. Commit `b908f04`.
+- 10/11/2026, P10-6: con dos puntos, el valor de «Domicilio:», «Dirección:»,
+  «Empresa:» y las demás etiquetas de línea se toma aunque empiece en
+  minúscula («c/ Inventada 7, 3º A», «avda. …», «talleres …»); sin dos
+  puntos, solo si empieza por mayúscula o cifra («Proveedor habitual …» es
+  una frase). Tras una etiqueta sola al final de la línea («Trabajador:»), el
+  valor va en la línea de abajo, salvo que esa línea sea otra etiqueta
+  (`packages/guard/src/labels.ts`). RED: los tests «P10-6» de
+  `labels.test.ts` (los valores en minúscula y los de la línea siguiente no
+  se encontraban). GREEN: 361 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

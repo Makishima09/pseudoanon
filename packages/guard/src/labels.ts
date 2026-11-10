@@ -50,6 +50,8 @@ const ANY_LABEL_COLON = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:${LABELS.map((l) => l.pattern).join("|")}|${BOUNDARY_ONLY})[ \t]*:`,
   "u",
 );
+/** Una línea que empieza por una etiqueta conocida (con dos puntos): no es el valor de la de arriba. */
+const LINE_STARTS_WITH_LABEL = new RegExp(`^(?:${ANY_LABEL_COLON.source})`, "u");
 const CLAUSE = /en\s+adelante,?\s*[«"“']?\s*(?:el|la)\s+trabajador(?:a)?/gu;
 
 /**
@@ -131,9 +133,18 @@ export const findLabeledValues = (text: string): LabeledValue[] => {
     if (spec === undefined) continue;
     const colon = m[m.length - 1] === ":";
     if (!colon && !atLineStart(m.index)) continue;
-    const from = m.index + m[0].length;
+    let from = m.index + m[0].length;
     const label = text.slice(m.index, from).trimEnd();
-    const end = lineValueEnd(text, folded, from);
+    let end = lineValueEnd(text, folded, from);
+    // Una etiqueta sola al final de la línea («Trabajador:»): el valor va en la línea de abajo, si no es otra etiqueta.
+    if (colon && text.slice(from, end).trim() === "" && text.charAt(end) === "\n") {
+      const next = /^[ \t]*/.exec(text.slice(end + 1))?.[0].length ?? 0;
+      const nextStart = end + 1 + next;
+      if (!LINE_STARTS_WITH_LABEL.test(folded.slice(nextStart, nextStart + 60))) {
+        from = nextStart;
+        end = lineValueEnd(text, folded, from);
+      }
+    }
     if (spec.mode === "person") {
       const runEnd = Math.min(nameRunEnd(text, from, true), end);
       add("person", trimValue(text.slice(from, runEnd)), label);
@@ -142,8 +153,11 @@ export const findLabeledValues = (text: string): LabeledValue[] => {
       const value = trimValue(IDENTIFIER_RUN.exec(text.slice(from, end))?.[0] ?? "");
       if (/\d/.test(value)) add(spec.kind, value, label);
     } else {
+      // Con dos puntos, también en minúscula («c/ Inventada 7», «avda. …», «talleres …»): tapar de más es el lado
+      // seguro. Sin ellos («Proveedor habitual …»), solo si empieza por mayúscula o cifra: si no, es una frase.
       const value = trimValue(text.slice(from, end));
-      if (/^\p{Lu}|^\d/u.test(value) && value.length <= 120) add(spec.kind, value, label);
+      const starts = colon ? /[\p{L}\p{N}]/u.test(value) : /^\p{Lu}|^\d/u.test(value);
+      if (starts && value.length >= 2 && value.length <= 120) add(spec.kind, value, label);
     }
   }
 
