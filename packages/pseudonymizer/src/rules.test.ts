@@ -261,4 +261,17 @@ describe("findIdentifiers: teléfonos internacionales (factura en inglés)", () 
     expect(findIdentifiers("Saldo +1 250 €")).toEqual([]);
     expect(findIdentifiers("Versión +12 345")).toEqual([]);
   });
+
+  it("también con el prefijo 00 en lugar del +, agrupado como el +", () => {
+    expect(found("Llamar a Mr. Smith al 0044 20 7946 0958")).toEqual([["phone", "0044 20 7946 0958"]]);
+    for (const phone of ["0049 30 12345678", "0044 7700 900123", "001-415-555-0199", "00353 1 234 5678"]) {
+      expect(found(`Phone: ${phone}. Thanks.`), phone).toEqual([["phone", phone]]);
+    }
+  });
+
+  it("con el prefijo 00, no toma un número sin agrupar, corto o un importe", () => {
+    for (const text of ["Referencia 004412345678 abierta", "Código 0044 123", "Saldo 0044 20 7946 0958 €", "Pedido 0034512345678"]) {
+      expect(found(text), text).toEqual([]);
+    }
+  });
 });

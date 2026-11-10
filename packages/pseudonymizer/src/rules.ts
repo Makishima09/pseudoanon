@@ -112,10 +112,13 @@ const SPANISH_PHONE = new RegExp(
 /**
  * Con el prefijo internacional (E.164: de 8 a 15 cifras), agrupadas por espacios
  * (también finos o duros), puntos, guiones, rayas o paréntesis. El +34 sigue el
- * plan español.
+ * plan español. Con «00» en lugar del «+» («0044 20 7946 0958»), igual, pero
+ * solo si va agrupado: una ristra de cifras sin separar es más a menudo una
+ * referencia.
  */
-const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])\+(?!34)[1-9](?:[ \u00A0\u2007\u2009\u202F.()\u2010-\u2015\u2212-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
-const MONEY_AFTER = /^\s?(?:€|\$|eur(?:os?)?(?!\p{L}))/iu;
+const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])(?:\+|00)(?!34)[1-9](?:[ \u00A0\u2007\u2009\u202F.()\u2010-\u2015\u2212-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
+const GROUPED = /\d\D+\d/u;
+const MONEY_AFTER =/^\s?(?:€|\$|eur(?:os?)?(?!\p{L}))/iu;
 /** «600.000.000» es más a menudo un importe: así escrito, solo es teléfono si lo dice delante. */
 const THOUSANDS = /^\d{3}\.\d{3}\.\d{3}$/;
 const PHONE_CONTEXT = /tel[eé]fono|tel\.|tlf|tfno|m[oó]vil|fijo|fax|whatsapp|sms|ll[aá]m/iu;
@@ -146,7 +149,11 @@ const RULES: readonly Rule[] = [
       return PHONE_CONTEXT.test(text.slice(Math.max(0, start - 25), start));
     },
   },
-  { kind: "phone", pattern: INTERNATIONAL_PHONE, accept: notMoney },
+  {
+    kind: "phone",
+    pattern: INTERNATIONAL_PHONE,
+    accept: (m, text, start, end) => notMoney(m, text, start, end) && (m.startsWith("+") || GROUPED.test(m)),
+  },
 ];
 
 const IBAN_START = new RegExp(`${WORD_START}[A-Za-z]{2}\\d{2}`, "gu");
