@@ -3,7 +3,7 @@ import { findIdentifiers } from "@pseudoanon/pseudonymizer";
 import { describe, expect, it } from "vitest";
 // Los generadores del seudonimizador (adaptados de reforma-digital, MIT): calculan los controles aparte.
 import { createGenerators, createRandom } from "../../../pseudonymizer/src/test-generators.js";
-import { composePrompt, createGuard, type MessagesClient } from "../guard.js";
+import { composePrompt, countPlaceholders, createGuard, GuardError, type MessagesClient } from "../guard.js";
 import { entitiesFromClients, type ClientRecord } from "../known-entities.js";
 
 /*
@@ -396,5 +396,304 @@ describe("evaluación de fugas: nóminas, contratos e informes médicos por etiq
     const r = await evaluateLabelDocs(docs.slice(0, 12), createRampartEdgeDetector());
     console.log("Evaluación de fugas (etiquetas, con detector):", JSON.stringify(r));
     expect(r).toMatchObject({ leakedSecrets: 0, roundTripFailures: 0, amountsKept: 12 });
+  }, 120_000);
+});
+
+/*
+ * Lo que quedaba del juicio final (P10), con datos ficticios. Cada documento
+ * junta un caso de cada punto, y cada caso va rotando entre sus variantes:
+ *
+ * 1. un DNI o NIE con la letra equivocada, con invisibles de formato dentro o
+ *    en el borde de la palabra, espacios raros, tabuladores o muchos espacios;
+ * 2. etiquetas con el identificador y mucho texto detrás;
+ * 3. empresas con más formas jurídicas, y su nombre sin la forma más abajo;
+ * 4. teléfonos con el prefijo entre paréntesis, con «00» y un separador, o
+ *    sin agrupar tras una palabra de teléfono;
+ * 5. CIF, NIF K/L/M y NUSS con el control equivocado, junto a importes que
+ *    tienen que quedarse tal cual;
+ * 6. etiquetas con el valor en minúscula o en la línea siguiente;
+ * 7. clientes del registro llamados «España» y «Despacho Profesional S.L.»,
+ *    que no pueden bloquear ningún envío;
+ * 8. apellidos compuestos con guion, nombrados luego por una sola parte;
+ * 9. una «d.» de apartado, que no es un tratamiento: ni bloquea ni se tapa.
+ */
+const chr = (code: number) => String.fromCharCode(code);
+const NL = chr(10);
+const TAB = chr(9);
+/** Invisibles de formato (Cf): ancho cero, no unión, unión, unión de palabra, guion blando y BOM. */
+const INVISIBLE = [0x200b, 0x200c, 0x200d, 0x2060, 0x00ad, 0xfeff].map(chr);
+/** Espacios (Zs) que no son el normal. */
+const ODD_SPACES = [0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2008, 0x200a, 0x205f, 0x3000].map(chr);
+const MORE_FORMS = ["S.L.P.", "SLP", "S.A.L.", "S.C.P.", "S.L.N.E.", "S.L.L.", "s.l.", "s.a.", "Sociedad Limitada", "Sociedad Anónima", "Sociedad Cooperativa", "Comunidad de Bienes"];
+const FORM_NAMES = ["Quimera Ficticia", "Construcciones Ficticias", "Talleres Inventados", "Cerámicas Supuestas"];
+const HYPHEN_FIRST = ["Gumersinda", "Pancracio", "Escolástica", "Hermenegildo"];
+const HYPHEN_LAST = ["Valdequimera", "Fontefigurada", "Torreficticia", "Casasupuesta", "Monteinventado", "Riopostizo"];
+const PHONE_WORDS = ["Tel.", "Teléfono:", "Móvil", "Phone:", "Fax"];
+/** Importes, una fecha y un pedido con forma de identificador: tienen que salir tal cual. */
+const AMOUNTS = "Importe: 12.345.678,91 € y 281234567891,50 €. Fecha: 28/12/2024. Pedido 1234567.";
+/** Clientes del registro con nombres que también están en el texto fijo del sistema o son muy corrientes. */
+const COMMON_CLIENTS: ClientRecord[] = [{ name: "España" }, { name: "Despacho Profesional S.L.", kind: "organization" }];
+
+/** Un caso de un punto: su línea, lo que no puede salir y lo que tiene que salir igual. */
+type Part = { item: string; line: string; secrets: string[]; keep?: string[] };
+type JudgmentDoc = { text: string; parts: Part[]; saved: ClientRecord };
+
+const hasDigit = (s: string) => [...s].some((c) => c >= "0" && c <= "9");
+const rotate = <T>(i: number, variants: readonly (() => T)[]): T => (variants[i % variants.length] as () => T)();
+/** Las cifras de un DNI en tres grupos: «12 345 678» o «1 234 567». */
+const dniGroups = (digits: string) => {
+  const head = digits.length - 6;
+  return [digits.slice(0, head), digits.slice(head, head + 3), digits.slice(head + 3)];
+};
+
+const badTaxId = (i: number): Part => {
+  const typo = gen.dni().invalid;
+  const digits = typo.slice(0, -1);
+  const letter = typo.slice(-1);
+  const [a, b, c] = dniGroups(digits);
+  const cf = () => pick(INVISIBLE);
+  const sp = () => pick(ODD_SPACES);
+  const many = () => " ".repeat(4 + int(3));
+  const dni = (line: string): Part => ({ item: "1", line, secrets: [typo, digits] });
+  return rotate(i, [
+    () => dni(`DNI${cf()}${digits}${cf()}${letter}, pendiente.`),
+    () => dni(`DNI${cf()}${digits.slice(0, 4)}${cf()}${digits.slice(4)}${letter} sin verificar.`),
+    () => dni(`DNI ${digits}${cf()}${letter}${cf()}pendiente.`),
+    () => dni(`DNI ${a}${sp()}${b}${sp()}${c}${sp()}${letter}, pendiente.`),
+    () => dni(`DNI${TAB}${digits}${TAB}${letter}, pendiente.`),
+    () => dni(`DNI ${a}${many()}${b}${many()}${c}${many()}${letter}, pendiente.`),
+    () => {
+      const nie = gen.nie().invalid;
+      return { item: "1", line: `NIE ${nie.charAt(0)}${many()}${nie.slice(1, -1)}${many()}${nie.slice(-1)}, pendiente.`, secrets: [nie, nie.slice(1, -1)] };
+    },
+  ]);
+};
+
+const longLabel = (i: number): Part => {
+  const naf = nafInvalid();
+  return rotate(i, [
+    () => ({ item: "2", line: `NAF: ${naf} Grupo de cotización ${1 + int(10)}, contrato indefinido a jornada completa`, secrets: [naf] }),
+    () => {
+      const hc = `HC-2026-${digitsOf(6)}`;
+      return { item: "2", line: `Nº historia clínica: ${hc} Servicio de Cardiología, revisión anual programada`, secrets: [hc] };
+    },
+    () => {
+      const spaced = naf.split("/").join(" ");
+      return { item: "2", line: `NUSS ${spaced} (régimen general, desde el 1 de marzo de 2020)`, secrets: [spaced] };
+    },
+    () => {
+      const typo = gen.dni().invalid;
+      return { item: "2", line: `DNI/NIF: ${typo}, expedido en Villaquimera de Abajo el 3 de mayo de 2019`, secrets: [typo] };
+    },
+  ]);
+};
+
+const legalForm = (i: number): Part => {
+  const form = MORE_FORMS[i % MORE_FORMS.length] as string;
+  const name = pick(FORM_NAMES);
+  const company = `${name} ${form}`;
+  return {
+    item: "3",
+    line: `Pagar a ${company} hoy.${NL}Más abajo, ${name} confirma el pedido. Ficha: ${name.toUpperCase()}.`,
+    secrets: [company, name, name.toUpperCase()],
+  };
+};
+
+const oddPhone = (i: number): Part => {
+  const phone = (line: string, number: string, local: string): Part => ({ item: "4", line, secrets: [number, local] });
+  return rotate(i, [
+    () => {
+      const local = `${digitsOf(3)} ${digitsOf(2)} ${digitsOf(2)}`;
+      const number = `(9${1 + int(8)}) ${local}`;
+      return phone(`Llamar al ${number} mañana.`, number, local);
+    },
+    () => {
+      const local = `${digitsOf(3)} ${digitsOf(2)} ${digitsOf(2)}`;
+      const number = `(+34) 9${1 + int(8)} ${local}`;
+      return phone(`Teléfono: ${number}.`, number, local);
+    },
+    () => {
+      const local = `${digitsOf(2)} ${digitsOf(2)} ${digitsOf(2)}`;
+      const number = `(9${1 + int(8)}${int(10)}) ${local}`;
+      return phone(`Oficina ${number}.`, number, local);
+    },
+    () => {
+      const local = `${digitsOf(4)} ${digitsOf(4)}`;
+      const number = `00 44 20 ${local}`;
+      return phone(`Llamar al ${number}.`, number, local);
+    },
+    () => {
+      const local = digitsOf(8);
+      const number = `00-49 30 ${local}`;
+      return phone(`Fax ${number}.`, number, local);
+    },
+    () => {
+      const local = digitsOf(10);
+      const number = `00${pick(["44", "49", "33"])}${local}`;
+      return phone(`${pick(PHONE_WORDS)} ${number}`, number, local);
+    },
+  ]);
+};
+
+const wrongCheck = (i: number): Part => {
+  const withAmounts = (line: string, secret: string): Part => ({ item: "5", line: `${line}${NL}${AMOUNTS}`, secrets: [secret], keep: [AMOUNTS] });
+  return rotate(i, [
+    () => {
+      const cif = gen.cif().invalid;
+      return withAmounts(`La sociedad ${cif} firma.`, cif);
+    },
+    () => {
+      const cif = gen.cif().invalid;
+      return withAmounts(`Sociedad con CIF ${cif.charAt(0)}-${cif.slice(1, 8)}-${cif.slice(8)}.`, cif);
+    },
+    () => {
+      const klm = gen.nifKlm().invalid;
+      return withAmounts(`Extranjero con NIF ${klm}.`, klm);
+    },
+    () => {
+      const nuss = gen.nuss().invalid;
+      return withAmounts(`Trabajador afiliado ${nuss.slice(0, 2)} ${nuss.slice(2, 10)} ${nuss.slice(10)} desde marzo.`, nuss);
+    },
+    () => {
+      const nuss = gen.nuss().invalid;
+      return withAmounts(`Afiliación ${nuss.slice(0, 2)}/${nuss.slice(2, 10)}/${nuss.slice(10)}.`, nuss);
+    },
+    () => {
+      const nuss = gen.nuss().invalid;
+      return withAmounts(`Afiliación ${nuss}.`, nuss);
+    },
+  ]);
+};
+
+const lowerOrNextLine = (i: number): Part => {
+  const n = 1 + int(90);
+  const value = (line: string, secret: string, more: string[] = []): Part => ({ item: "6", line, secrets: [secret, ...more] });
+  return rotate(i, [
+    () => {
+      const v = `c/ ${pick(["inventada", "ficticia", "supuesta"])} ${n}, ${1 + int(6)}º ${pick(["A", "B"])}`;
+      return value(`Domicilio: ${v}`, v);
+    },
+    () => {
+      const v = `avda. de la ${pick(["Ficción", "Quimera", "Suposición"])} ${n}`;
+      return value(`Dirección: ${v}`, v);
+    },
+    () => {
+      const v = pick(["talleres supuestos del sur", "quimera logística ficticia", "figurados del norte"]);
+      return value(`Empresa: ${v}`, v);
+    },
+    () => {
+      const p = rareName();
+      const upper = p.full.toUpperCase();
+      return value(`Trabajador:${NL}${upper}${NL}Recibí, ${p.first}.`, upper, [p.full, p.first]);
+    },
+    () => {
+      const v = `Calle Inventada ${n}, bajo`;
+      return value(`Domicilio:${NL}   ${v}`, v);
+    },
+    () => {
+      const naf = nafInvalid();
+      return value(`NAF:${NL}${naf}`, naf);
+    },
+  ]);
+};
+
+const hyphenSurname = (): { part: Part; saved: ClientRecord } => {
+  const first = pick(HYPHEN_FIRST);
+  const h1 = pick(HYPHEN_LAST);
+  let h2 = pick(HYPHEN_LAST);
+  while (h2 === h1) h2 = pick(HYPHEN_LAST);
+  const full = `${first} ${h1}-${h2}`;
+  return {
+    part: { item: "8", line: `La Sra. ${h2} llamó; ${h1} lo confirma y ${full} firma.`, secrets: [full, `${h1}-${h2}`, h1, h2, first] },
+    saved: { name: full, kind: "person" },
+  };
+};
+
+const honorific = (i: number): Part => {
+  const line = rotate(i, [() => "Según el apartado d. El plazo vence el lunes.", () => "Ver la letra d. La cuota sube en enero."]);
+  return { item: "9", line, secrets: [], keep: [line] };
+};
+
+const makeJudgmentDoc = (i: number): JudgmentDoc => {
+  const { part: hyphen, saved } = hyphenSurname();
+  const parts: Part[] = [
+    badTaxId(i),
+    longLabel(i),
+    legalForm(i),
+    oddPhone(i),
+    wrongCheck(i),
+    lowerOrNextLine(i),
+    { item: "7", line: "Residente en España desde 2019; le lleva las cuentas Despacho Profesional S.L.", secrets: ["Despacho Profesional S.L."] },
+    hyphen,
+    honorific(i),
+    { item: "importe", line: "Total: 1.250,00 €", secrets: [] },
+  ];
+  return { text: parts.map((p) => p.line).join(NL), parts, saved };
+};
+
+const evaluateJudgmentDocs = async (docs: JudgmentDoc[], detector?: NameDetector) => {
+  const known = entitiesFromClients([...COMMON_CLIENTS, ...docs.map((d) => d.saved)]);
+  const guard = createGuard({ knownEntities: () => known, createClient: echo, ...(detector ? { detector } : {}) });
+  let identifiers = 0;
+  let leakedSecrets = 0;
+  let blocked = 0;
+  let roundTripFailures = 0;
+  let placeholders = 0;
+  let amountsKept = 0;
+  let keptChanged = 0;
+  const leaksByItem: Record<string, number> = {};
+  const blockedBy: Record<string, number> = {};
+  for (const doc of docs) {
+    let out: string;
+    let answer: string;
+    try {
+      const result = await guard.send({ text: doc.text, instruction: INSTRUCTION, model: "modelo-ficticio" }, { apiKey: "clave-ficticia" });
+      out = result.prompt;
+      answer = result.answer;
+    } catch (error) {
+      blocked++;
+      const why = error instanceof GuardError ? `${error.code}/${error.reason}` : String(error);
+      blockedBy[why] = (blockedBy[why] ?? 0) + 1;
+      continue;
+    }
+    identifiers += findIdentifiers(out).length;
+    const outPlain = plain(out);
+    const outCompact = compact(out);
+    for (const part of doc.parts) {
+      // Sin separadores solo para lo que lleva cifras: «Figurado» no es una fuga dentro de «Figurados».
+      const leaks = part.secrets.filter((s) => containsWords(outPlain, s) || (hasDigit(s) && compact(s).length >= 6 && outCompact.includes(compact(s)))).length;
+      leakedSecrets += leaks;
+      if (leaks > 0) leaksByItem[part.item] = (leaksByItem[part.item] ?? 0) + leaks;
+      keptChanged += (part.keep ?? []).filter((k) => !out.includes(k)).length;
+    }
+    if (answer !== composePrompt(INSTRUCTION, doc.text)) roundTripFailures++;
+    placeholders += Object.values(countPlaceholders(out)).reduce((a, b) => a + b, 0);
+    if (out.includes("Total: 1.250,00 €")) amountsKept++;
+  }
+  return { documents: docs.length, identifiers, leakedSecrets, leaksByItem, blocked, blockedBy, roundTripFailures, keptChanged, placeholders, amountsKept };
+};
+
+describe("evaluación de fugas: lo que quedaba del juicio final (P10)", () => {
+  const docs = Array.from({ length: 84 }, (_, i) => makeJudgmentDoc(i));
+
+  it("el evaluador busca lo que de verdad está en cada documento", () => {
+    for (const doc of docs) {
+      for (const part of doc.parts) {
+        for (const s of part.secrets) expect(containsWords(doc.text, s) || compact(doc.text).includes(compact(s)), s).toBe(true);
+        for (const k of part.keep ?? []) expect(doc.text).toContain(k);
+      }
+    }
+  });
+
+  it("84 documentos con un caso de cada punto: cero fugas, ningún bloqueo, importes y apartados tal cual, vuelta exacta", async () => {
+    const r = await evaluateJudgmentDocs(docs);
+    console.log("Evaluación de fugas (juicio final, sin detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, blocked: 0, roundTripFailures: 0, keptChanged: 0, amountsKept: docs.length });
+  });
+
+  it("con el detector de nombres de verdad (14 documentos): igual", async () => {
+    const r = await evaluateJudgmentDocs(docs.slice(0, 14), createRampartEdgeDetector());
+    console.log("Evaluación de fugas (juicio final, con detector):", JSON.stringify(r));
+    expect(r).toMatchObject({ identifiers: 0, leakedSecrets: 0, blocked: 0, roundTripFailures: 0, keptChanged: 0, amountsKept: 14 });
   }, 120_000);
 });

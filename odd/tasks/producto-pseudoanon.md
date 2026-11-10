@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 a P9 y el juicio final subidos; P10 (lo que quedaba del juicio final) en curso (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 a P10 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -189,7 +189,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
     capturas.
 
-- [ ] P10. Lo que quedaba del juicio final; un commit por punto o grupo:
+- [x] P10. Lo que quedaba del juicio final; un commit por punto o grupo:
   - [x] 1. DNI con letra equivocada y un invisible (Cf) dentro y junto a la
     palabra («DNI», invisible, «12345678», invisible, «A, pendiente.»): se tapa también la forma tal cual
     está escrita; espacios Zs restantes, tabuladores y 4 o más espacios.
@@ -212,7 +212,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 9. Menores: «d.» en minúscula, nombre y apellidos en columnas del
     CSV, apellidos con guion, marcas que se reinician con otro documento y
     `org-names.ts` lineal.
-  - [ ] 10. Todos los casos en la evaluación de fugas y línea «Juicio final»
+  - [x] 10. Todos los casos en la evaluación de fugas y línea «Juicio final»
     en Progreso.
 
 ## Criterios de aceptación
@@ -704,11 +704,46 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   («apartado d. El plazo» bloqueaba el envío), el del guion de
   `known-entities.test.ts`, el de columnas de `csv.test.ts` y
   `workspace.test.ts` (`marksForText` no existía). GREEN: 390 tests.
-  Commit HASH_PENDIENTE.
+  Commit `4b04420`.
+- 10/11/2026, P10-10: la evaluación de fugas añade 84 documentos ficticios
+  con un caso de cada punto de P10, cada uno rotando entre sus variantes:
+  - DNI o NIE con la letra mal, con invisibles, espacios raros, tabuladores
+    o muchos espacios;
+  - identificadores con texto detrás;
+  - las formas jurídicas nuevas, con y sin la forma;
+  - los teléfonos nuevos;
+  - CIF, K/L/M y NUSS con el control mal, junto a importes que tienen que
+    salir igual;
+  - etiquetas en minúscula o con el valor en la línea siguiente;
+  - clientes «España» y «Despacho Profesional S.L.» en el registro;
+  - apellidos con guion nombrados por una sola parte;
+  - una «d.» de apartado
+  (`packages/guard/src/evaluation/leak.test.ts`). RED, contra el código de
+  antes de P10 (`c722b7b`): los 84 documentos, bloqueados
+  (`identifiers_remaining`). Sin esos dos clientes ni la «d.», 48 seguían
+  bloqueados y en los otros 36 salían 361 datos (punto 1: 24, 2: 26, 3: 99,
+  4: 60, 5: 32, 6: 48, 8: 72). GREEN: 84 documentos sin detector, 0 fugas,
+  0 bloqueos, 0 importes ni apartados cambiados, vuelta exacta, 1.106
+  marcadores; con el detector, 14 documentos, igual, 184 marcadores. Las
+  demás evaluaciones no cambian (5.168, 512, 537, 137, 341 y 69
+  marcadores). GREEN: 393 tests. Commit HASH_PENDIENTE.
+- 10/11/2026, Juicio final: cerrado. Lo que el juicio dejó escalado tras la
+  ronda 2 y los hallazgos menores están arreglados en P10, un commit por
+  punto o grupo:
+  - `a595f59` y `b908f04` (puntos 1 y 2);
+  - `d61451f` y `c7b8453` (puntos 6 y 3);
+  - `bdd87b6`, `3f62c50` y `52744b7` (puntos 4, 5 y 7);
+  - `a905ac4`, `917e7bf` y `5df2726` (punto 8);
+  - `4b04420` (punto 9) y HASH_PENDIENTE (punto 10).
+  Límite documentado, no arreglado: PDF.js descomprime cada flujo entero y
+  no deja acotarlo. Una página o un flujo de objetos muy comprimidos pueden
+  ocupar memoria y procesador mientras se leen, porque el plazo de 20 s
+  solo se mira entre operaciones. Lo acotan el tamaño (10 MB), dos
+  extracciones a la vez y el recuento de objetos (`apps/server/src/extract.ts`).
 
 ## Siguiente paso
 
 Reiniciar el pseudoanon del propietario (127.0.0.1:4317) para que sirva la
-versión con P9, y volver a probar con una nómina y la factura reales.
+versión con P10, y volver a probar con una nómina y la factura reales.
 Pendiente de probar con medios reales: un envío con una clave de Anthropic de
 verdad y el modo red desde otro equipo de la oficina.
