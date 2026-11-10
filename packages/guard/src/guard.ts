@@ -556,8 +556,10 @@ export const createGuard = (options: GuardOptions): Guard => {
       const maskedInstruction = session.mask(instruction);
       const prompt = composePrompt(maskedInstruction, masked);
       // La última pasada, sobre exactamente lo que va a salir.
-      session.assertClean([SYSTEM_PROMPT, prompt]);
-      assertDetectedRemoved([SYSTEM_PROMPT, prompt], extra, (p) => session.unmask(p).unresolved.length === 0);
+      // El texto del sistema es nuestro y fijo (un test comprueba que no lleva datos): se mira solo lo que viene
+      // de la persona. Si no, un cliente llamado «España» bloquearía todos los envíos.
+      session.assertClean([prompt]);
+      assertDetectedRemoved([prompt], extra, (p) => session.unmask(p).unresolved.length === 0);
       // Y la vuelta: restaurar lo tapado tiene que dar el original, byte a byte.
       const doc = marksOf(masked, session);
       if (doc.text !== text || marksOf(maskedInstruction, session).text !== instruction) throw new Reason("round_trip");

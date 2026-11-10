@@ -1,10 +1,10 @@
 import type { DetectedSpan, NameDetector } from "@pseudoanon/name-detector";
 import { NameDetectorError } from "@pseudoanon/name-detector";
-import type { KnownEntity } from "@pseudoanon/pseudonymizer";
+import { findIdentifiers, findPlaceholders, type KnownEntity } from "@pseudoanon/pseudonymizer";
 import { describe, expect, it } from "vitest";
 import { createGuard, GuardError, type GuardOptions, type MessageParams, type MessagesClient } from "./guard.js";
 import { entitiesFromClients } from "./known-entities.js";
-import { PLACEHOLDER_INSTRUCTION } from "./notices.js";
+import { PLACEHOLDER_INSTRUCTION, SYSTEM_PROMPT } from "./notices.js";
 
 // Todo ficticio: la empresa, la persona, el NIF (control válido), el correo y el teléfono.
 const ENTITIES: KnownEntity[] = [
@@ -511,5 +511,24 @@ describe("P10-5: CIF, NIF K/L/M y NUSS con el control equivocado", () => {
     const { guard } = guardWith({ detector: { detect: async () => [] } });
     const plain = "Importe: 12.345.678,91 € y 281234567891,50 €. Fecha: 28/12/2024. Pedido 1234567.";
     expect((await guard.preview({ text: plain })).masked).toBe(plain);
+  });
+});
+
+describe("P10-7: el texto fijo del sistema no se compara con el registro ni con lo detectado", () => {
+  it("un cliente llamado «España» o «Despacho Profesional S.L.» no bloquea los envíos", async () => {
+    for (const value of ["España", "Despacho Profesional S.L."]) {
+      const { guard, sent } = guardWith({
+        knownEntities: () => [{ kind: "organization", value }],
+        detector: { detect: async (t: string) => (t.includes("España") ? [{ kind: "person", start: t.indexOf("España"), end: t.indexOf("España") + 6, score: 0.9 }] : []) },
+      });
+      const result = await guard.send({ ...SEND, text: `Informe para ${value}.` }, KEY);
+      expect(result.answer, value).toContain(value);
+      expect(String(sent.at(-1)?.params.messages[0]?.content), value).not.toContain(value);
+    }
+  });
+
+  it("el texto del sistema es nuestro: sin marcadores ni datos personales", () => {
+    expect(findPlaceholders(SYSTEM_PROMPT)).toEqual([]);
+    expect(findIdentifiers(SYSTEM_PROMPT)).toEqual([]);
   });
 });

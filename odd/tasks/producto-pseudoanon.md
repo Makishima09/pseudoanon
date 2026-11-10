@@ -204,7 +204,7 @@ la «oficina virtual» y la imagen de la cajita.
     (nunca importes).
   - [x] 6. Valores de etiqueta en minúscula y en la línea siguiente a una
     etiqueta sola.
-  - [ ] 7. Las comprobaciones finales no miran el texto fijo del sistema
+  - [x] 7. Las comprobaciones finales no miran el texto fijo del sistema
     contra el registro ni lo detectado.
   - [ ] 8. Servidor: comprobar antes de leer el cuerpo y limitar conexiones;
     acotar el PDF; leer el final del registro de envíos; sin pista de la
@@ -655,6 +655,14 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   seguido de «€» o «euros») (`packages/guard/src/guard.ts`). RED: el test
   «P10-5» de `guard.test.ts` («La sociedad B12345679», «afiliado 28
   12345678 91» y los demás salían sin tapar). GREEN: 371 tests. Commit
+  `3f62c50`.
+- 10/11/2026, P10-7: la última pasada (`assertClean`) y la comprobación de
+  lo detectado (`assertDetectedRemoved`) miran solo lo que viene de la
+  persona (instrucción y documento), no el texto fijo del sistema; un test
+  comprueba que ese texto no lleva marcadores ni identificadores
+  (`packages/guard/src/guard.ts`). RED: el test «P10-7» de `guard.test.ts`
+  (un cliente llamado «España» o «Despacho Profesional S.L.» bloqueaba todos
+  los envíos con `identifiers_remaining`). GREEN: 373 tests. Commit
   HASH_PENDIENTE.
 
 ## Siguiente paso
