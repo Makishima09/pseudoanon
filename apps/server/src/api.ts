@@ -155,18 +155,26 @@ export const createApi = (options: ApiOptions): Api => {
 
   const session = async (req: ApiRequest): Promise<ApiResponse> => {
     if (!needsCode(req)) return ok({ token: sessions.issue() });
-    const wait = limiter.check(req.remoteAddress);
+    // Se reserva antes de esperar a scrypt: los intentos a la vez cuentan ya.
+    const wait = limiter.reserve(req.remoteAddress);
     if (wait > 0) {
       const minutes = Math.max(1, Math.ceil(wait / 60_000));
       return fail(429, "too_many_attempts", `Demasiados intentos fallidos. Espera ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.`);
     }
-    const { accessCode } = parseJson(req.body);
-    if (!(await verifyAccessCode(accessCode, store.settings().accessCode))) {
-      limiter.fail(req.remoteAddress);
-      return fail(401, "access_code_required", "El código de acceso no es correcto.");
+    let settled = false;
+    try {
+      const { accessCode } = parseJson(req.body);
+      if (!(await verifyAccessCode(accessCode, store.settings().accessCode))) {
+        settled = true;
+        limiter.fail(req.remoteAddress);
+        return fail(401, "access_code_required", "El código de acceso no es correcto.");
+      }
+      settled = true;
+      limiter.succeed(req.remoteAddress);
+      return ok({ token: sessions.issue() });
+    } finally {
+      if (!settled) limiter.release(req.remoteAddress);
     }
-    limiter.succeed(req.remoteAddress);
-    return ok({ token: sessions.issue() });
   };
 
   /**

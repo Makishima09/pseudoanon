@@ -127,6 +127,27 @@ describe("sesión y origen", () => {
     expect((await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, "10.9.1.1")).status).toBe(429);
   });
 
+  it("en modo red, muchos intentos a la vez desde una dirección no pasan del límite (5 por minuto)", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const statuses = (
+      await Promise.all(Array.from({ length: 30 }, (_, k) => call("POST", "/api/session", { accessCode: `mal-${k}` }, {}, "192.168.1.32")))
+    ).map((r) => r.status);
+    expect(statuses.filter((s) => s === 401).length).toBe(5);
+    expect(statuses.filter((s) => s === 429).length).toBe(25);
+  });
+
+  it("en modo red, muchos intentos a la vez desde muchas direcciones no pasan del límite global (20)", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const statuses = (
+      await Promise.all(Array.from({ length: 60 }, (_, ip) => call("POST", "/api/session", { accessCode: `mal-${ip}` }, {}, `10.8.0.${ip}`)))
+    ).map((r) => r.status);
+    expect(statuses.filter((s) => s === 401).length).toBe(20);
+    expect(statuses.filter((s) => s === 429).length).toBe(40);
+    expect((await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, "10.8.1.1")).status).toBe(429);
+  });
+
   it("cambiar el código cierra todas las sesiones abiertas", async () => {
     const { call, authed } = await setup({ mode: "lan" });
     await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });

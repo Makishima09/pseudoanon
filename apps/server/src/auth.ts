@@ -80,13 +80,23 @@ export const createSessions = (options: { ttlMs?: number; now?: () => number } =
  *
  * El precio: quien falle a propósito muchas veces bloquea también a los
  * demás (no desde la propia cajita, que no pide código).
+ *
+ * Comprobar el código tarda (scrypt): un intento se reserva antes de
+ * comprobarlo y cuenta ya para los dos límites mientras está en curso. Si no,
+ * muchos intentos a la vez pasarían todos antes de que fallara el primero.
  */
 
 export interface CodeLimiter {
-  /** 0 si esa dirección puede intentarlo; si no, cuántos milisegundos faltan. */
+  /** 0 si esa dirección puede intentarlo; si no, cuántos milisegundos faltan. Cuenta los intentos en curso. */
   check(address: string): number;
+  /** Como `check`, y si puede, reserva el intento: cuenta hasta que acabe con `fail`, `succeed` o `release`. */
+  reserve(address: string): number;
+  /** Un intento fallido: acaba la reserva, si la hay, y cuenta el fallo. */
   fail(address: string): void;
+  /** Un acierto: acaba la reserva, si la hay, y vuelve a empezar la cuenta. */
   succeed(address: string): void;
+  /** Acaba una reserva sin contar fallo (el intento no llegó a comprobarse). */
+  release(address: string): void;
   /** Cuántas direcciones se recuerdan (acotado). */
   size(): number;
 }
@@ -112,6 +122,9 @@ export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter
   let failures: number[] = [];
   let lockedUntil = 0;
   let lockouts = 0;
+  /** Intentos en curso, por dirección y en total. Nunca más que `global.max`: el mapa está acotado. */
+  const pendingByAddress = new Map<string, number>();
+  let pending = 0;
 
   const prune = (t: number) => {
     for (const [address, entry] of byAddress) if (entry.resetAt <= t) byAddress.delete(address);
@@ -119,15 +132,38 @@ export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter
     while (byAddress.size >= maxEntries) byAddress.delete(byAddress.keys().next().value as string);
   };
 
+  const check = (address: string): number => {
+    const t = now();
+    if (lockedUntil > t) return lockedUntil - t;
+    const entry = byAddress.get(address);
+    const live = entry !== undefined && entry.resetAt > t;
+    const count = (live ? entry.count : 0) + (pendingByAddress.get(address) ?? 0);
+    if (count >= perIp.max) return live ? entry.resetAt - t : perIp.windowMs;
+    const recent = failures.filter((at) => at > t - global.windowMs).length;
+    if (recent + pending >= global.max) return Math.min(baseLockMs * 2 ** lockouts, maxLockMs);
+    return 0;
+  };
+
+  const release = (address: string) => {
+    const mine = pendingByAddress.get(address) ?? 0;
+    if (mine === 0) return;
+    if (mine === 1) pendingByAddress.delete(address);
+    else pendingByAddress.set(address, mine - 1);
+    pending--;
+  };
+
   return {
-    check(address) {
-      const t = now();
-      if (lockedUntil > t) return lockedUntil - t;
-      const entry = byAddress.get(address);
-      if (entry !== undefined && entry.resetAt > t && entry.count >= perIp.max) return entry.resetAt - t;
+    check,
+    reserve(address) {
+      const wait = check(address);
+      if (wait > 0) return wait;
+      pendingByAddress.set(address, (pendingByAddress.get(address) ?? 0) + 1);
+      pending++;
       return 0;
     },
+    release,
     fail(address) {
+      release(address);
       const t = now();
       let entry = byAddress.get(address);
       if (entry === undefined || entry.resetAt <= t) {
@@ -145,6 +181,7 @@ export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter
       }
     },
     succeed(address) {
+      release(address);
       byAddress.delete(address);
       failures = [];
       lockouts = 0;
