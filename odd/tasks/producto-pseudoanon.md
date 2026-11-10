@@ -726,7 +726,7 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   0 bloqueos, 0 importes ni apartados cambiados, vuelta exacta, 1.106
   marcadores; con el detector, 14 documentos, igual, 184 marcadores. Las
   demás evaluaciones no cambian (5.168, 512, 537, 137, 341 y 69
-  marcadores). GREEN: 393 tests. Commit HASH_PENDIENTE.
+  marcadores). GREEN: 393 tests. Commit `bdb3686`.
 - 10/11/2026, Juicio final: cerrado. Lo que el juicio dejó escalado tras la
   ronda 2 y los hallazgos menores están arreglados en P10, un commit por
   punto o grupo:
@@ -734,7 +734,7 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   - `d61451f` y `c7b8453` (puntos 6 y 3);
   - `bdd87b6`, `3f62c50` y `52744b7` (puntos 4, 5 y 7);
   - `a905ac4`, `917e7bf` y `5df2726` (punto 8);
-  - `4b04420` (punto 9) y HASH_PENDIENTE (punto 10).
+  - `4b04420` (punto 9) y `bdb3686` (punto 10).
   Límite documentado, no arreglado: PDF.js descomprime cada flujo entero y
   no deja acotarlo. Una página o un flujo de objetos muy comprimidos pueden
   ocupar memoria y procesador mientras se leen, porque el plazo de 20 s
