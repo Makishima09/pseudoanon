@@ -195,7 +195,7 @@ la «oficina virtual» y la imagen de la cajita.
     está escrita; espacios Zs restantes, tabuladores y 4 o más espacios.
   - [x] 2. Valores de etiqueta de identificador de más de 32 caracteres: se
     toma el primer tramo con forma de identificador.
-  - [ ] 3. Más formas jurídicas: S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L.,
+  - [x] 3. Más formas jurídicas: S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L.,
     minúsculas y «Sociedad Limitada/Anónima/Cooperativa», «Comunidad de
     Bienes».
   - [ ] 4. Teléfonos: prefijo entre paréntesis, separador tras «00» y «00…»
@@ -628,7 +628,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   valor va en la línea de abajo, salvo que esa línea sea otra etiqueta
   (`packages/guard/src/labels.ts`). RED: los tests «P10-6» de
   `labels.test.ts` (los valores en minúscula y los de la línea siguiente no
-  se encontraban). GREEN: 361 tests. Commit HASH_PENDIENTE.
+  se encontraban). GREEN: 361 tests. Commit `d61451f`.
+- 10/11/2026, P10-3 (crítico) y P10-9 (`org-names.ts` lineal): se detectan
+  también S.L.P./SLP, S.A.L./SAL, S.C.P./SCP, S.L.N.E./SLNE, S.L.L., s.l. y
+  s.a. en minúsculas con puntos, «Sociedad Limitada/Anónima/Cooperativa»
+  (con «Laboral», «Unipersonal» o «Profesional») y «Comunidad de Bienes», con
+  las mismas reglas (sin tragarse la palabra que abre la frase y también sin
+  la forma). Se recorre línea a línea con un puntero que solo avanza
+  (`packages/guard/src/org-names.ts`). RED: los tests «P10-3» y «P10-9» de
+  `org-names.test.ts` (las formas nuevas no se encontraban; una línea de
+  200.000 caracteres tardaba 21,5 s). GREEN: 364 tests; la misma línea, en
+  milisegundos. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

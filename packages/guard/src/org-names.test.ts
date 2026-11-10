@@ -45,3 +45,29 @@ describe("findLegalFormCompanies", () => {
     expect(withoutLegalForm("MB Ficticia Ltd.")).toBe("MB Ficticia");
   });
 });
+
+describe("findLegalFormCompanies: más formas jurídicas (P10-3)", () => {
+  it("S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L., en minúsculas con puntos y escritas con todas sus letras", () => {
+    const forms = ["S.L.P.", "SLP", "S.A.L.", "SAL", "S.C.P.", "SCP", "S.L.N.E.", "SLNE", "S.L.L.", "s.l.", "s.a.", "Sociedad Limitada", "Sociedad Anónima", "Sociedad Cooperativa", "Comunidad de Bienes", "SOCIEDAD LIMITADA"];
+    for (const form of forms) {
+      expect(findLegalFormCompanies(`Pagar a Quimera Ficticia ${form} hoy.`), form).toContain(`Quimera Ficticia ${form}`);
+      expect(withoutLegalForm(`Quimera Ficticia ${form}`), form).toBe("Quimera Ficticia");
+    }
+    expect(findLegalFormCompanies("Talleres Inventados, Sociedad Limitada Laboral, firma.")).toContain("Talleres Inventados, Sociedad Limitada Laboral");
+  });
+
+  it("sigue sin tragarse la palabra que abre la frase", () => {
+    expect(findLegalFormCompanies("Factura de Construcciones Ficticias Sociedad Anónima")).toEqual(["Construcciones Ficticias Sociedad Anónima"]);
+    expect(findLegalFormCompanies("Factura de DE PAZ FICTICIA S.L.P.")).toEqual(["DE PAZ FICTICIA S.L.P."]);
+  });
+});
+
+describe("findLegalFormCompanies: lineal en líneas largas (P10-9)", () => {
+  it("una línea de 200.000 caracteres con miles de formas jurídicas, en menos de un segundo", () => {
+    const line = "Pago a Talleres Ficticios SL y ".repeat(6500);
+    const started = performance.now();
+    const found = findLegalFormCompanies(line);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(found).toContain("Talleres Ficticios SL");
+  });
+});
