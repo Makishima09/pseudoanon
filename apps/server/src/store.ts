@@ -11,8 +11,8 @@ import type { StoredAccessCode } from "./auth.js";
  * tapado: nunca el original ni la respuesta restaurada.
  */
 
-/** El modelo por defecto: el mismo que usa email-legaltech para sus resúmenes (`DEFAULT_SUMMARY_MODEL`). */
-export const DEFAULT_MODEL = "claude-opus-5";
+/** El modelo por defecto: el primero del desplegable de Ajustes (`MODEL_OPTIONS` en apps/web). */
+export const DEFAULT_MODEL = "claude-opus-5-5";
 
 export type NetworkMode = "local" | "lan";
 

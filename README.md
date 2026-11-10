@@ -171,8 +171,8 @@ sesiones) y cabeceras de seguridad (CSP sin nada de fuera). La petición a
 Anthropic la escribe entera el guardián, con una dirección fija, y solo deja
 pasar `signal`, `maxRetries` y `timeout` como opciones.
 
-**Modelo.** Por defecto `claude-opus-5` (el que usa email-legaltech para sus
-resúmenes); se cambia en Ajustes.
+**Modelo.** Por defecto `claude-opus-5-5`; en Ajustes se elige en un desplegable
+entre Opus 5.5, Sonnet 5.5 y Haiku 5.5.
 
 **Datos.** En `data/` (fuera de git): `settings.json`, `clients.json` y
 `send-log.jsonl`. El registro de envíos guarda solo lo que salió, tapado, o

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiFailure } from "../api.js";
-import { MIN_ACCESS_CODE, validateAccessCode, validateApiKey, validateModel } from "../lib/settings.js";
+import { MIN_ACCESS_CODE, modelOptions, validateAccessCode, validateApiKey, validateModel } from "../lib/settings.js";
 import type { PublicSettings } from "../types.js";
 import { Icon } from "./Icon.js";
 import { useToast } from "./Toast.js";
@@ -153,18 +153,22 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
             <label className="field__label" htmlFor="model">
               Modelo
             </label>
-            <input
+            <select
               id="model"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               onBlur={() => touch("model")}
-              maxLength={100}
-              spellCheck={false}
               aria-invalid={show("model", modelError) !== null}
               aria-describedby="model-help model-error"
-            />
+            >
+              {modelOptions(settings.model).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
             <p id="model-help" className="field__help">
-              El identificador del modelo de Anthropic. Por defecto, claude-opus-5.
+              Opus 5.5 es el que mejor razona. Sonnet 5.5 y Haiku 5.5 contestan antes y cuestan menos.
             </p>
             <FieldError id="model-error" message={show("model", modelError)} />
           </div>
