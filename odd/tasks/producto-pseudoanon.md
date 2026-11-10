@@ -206,7 +206,7 @@ la «oficina virtual» y la imagen de la cajita.
     etiqueta sola.
   - [x] 7. Las comprobaciones finales no miran el texto fijo del sistema
     contra el registro ni lo detectado.
-  - [ ] 8. Servidor: comprobar antes de leer el cuerpo y limitar conexiones;
+  - [x] 8. Servidor: comprobar antes de leer el cuerpo y limitar conexiones;
     acotar el PDF; leer el final del registro de envíos; sin pista de la
     clave en red; 429 de intentos en curso en segundos.
   - [ ] 9. Menores: «d.» en minúscula, nombre y apellidos en columnas del
@@ -663,7 +663,32 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   (`packages/guard/src/guard.ts`). RED: el test «P10-7» de `guard.test.ts`
   (un cliente llamado «España» o «Despacho Profesional S.L.» bloqueaba todos
   los envíos con `identifiers_remaining`). GREEN: 373 tests. Commit
-  HASH_PENDIENTE.
+  `52744b7`.
+- 10/11/2026, P10-8 (servidor), en tres commits:
+  - a, d, e (`a905ac4`): host, origen y sesión se comprueban antes de leer
+    el cuerpo (`Api.precheck`), que se descarta si la petición no vale; como
+    mucho ocho cuerpos a la vez (el siguiente, 503 al momento), 128
+    conexiones y plazos de 20 s para las cabeceras y 60 s para la petición.
+    A otro equipo de la red, los ajustes ya no dicen el final de la clave
+    (solo «configurada»); en la propia cajita, sí. Si a una dirección solo
+    la frenan intentos que aún se están comprobando, el 429 dice «Inténtalo
+    de nuevo en unos segundos». RED: los tests «P10-8» de
+    `http-server.test.ts` (413 en lugar de 401 sin sesión; 200 en lugar de
+    503; sin límites de conexión) y de `api.test.ts` (sin `precheck`; la
+    pista «1234» llegaba a la red; el aviso decía minutos).
+  - b (`917e7bf`): antes de abrir un PDF se cuentan sus objetos (hasta
+    20.000), luego sus páginas (hasta 1.000); se lee página a página,
+    parando en cuanto el texto de la página o el total pasan de 200.000
+    caracteres, y con un plazo de 20 s que se mira entre operaciones
+    (`too_slow`). Límite que queda, documentado en `extract.ts`: PDF.js
+    descomprime cada flujo entero y no deja acotarlo; una página o un flujo
+    de objetos muy comprimidos pueden ocupar memoria y procesador mientras
+    se leen. RED: los tests «P10-8b» de `extract.test.ts`.
+  - c: el registro de envíos se lee desde el final, a trozos, hasta tener
+    las últimas líneas (como mucho 8 MB), en lugar de leer el fichero entero
+    (`apps/server/src/store.ts`). RED: los tests «P10-8c» de `store.test.ts`
+    (`readTailLines` no existía). Commit HASH_PENDIENTE.
+  GREEN: 383 tests.
 
 ## Siguiente paso
 

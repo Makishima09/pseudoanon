@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createStore, DEFAULT_MODEL } from "./store.js";
+import { createStore, DEFAULT_MODEL, readTailLines } from "./store.js";
 
 const dirs: string[] = [];
 const tempDir = () => {
@@ -93,5 +93,40 @@ describe("store", () => {
     const store = await createStore(dir);
     await store.updateSettings({ apiKey: "sk-ant-ficticia" });
     if (process.platform !== "win32") expect(statSync(join(dir, "settings.json")).mode & 0o077).toBe(0);
+  });
+});
+
+describe("registro de envíos: se lee el final, no el fichero entero (P10-8c)", () => {
+  const writeLog = (dir: string, entries: number) => {
+    const lines: string[] = [];
+    for (let i = 0; i < entries; i++) {
+      const at = new Date(Date.UTC(2026, 10, 10, 0, 0, i)).toISOString();
+      lines.push(JSON.stringify({ id: `e${i}`, at, status: "pending", model: "m", prompt: `Envío ${i} de {{PERSON_1}}: año, señal, 1.250,00 €`, counts: { PERSON: 1 } }));
+      lines.push(JSON.stringify({ id: `e${i}`, at, update: true, status: i % 2 === 0 ? "sent" : "error", ...(i % 2 === 0 ? {} : { reason: "model_failed" }) }));
+    }
+    writeFileSync(join(dir, "send-log.jsonl"), `${lines.join("\n")}\n`);
+  };
+
+  it("los más nuevos, ya con su resultado, sin leer todo el fichero", async () => {
+    const dir = tempDir();
+    writeLog(dir, 3000);
+    const store = await createStore(dir);
+    const log = await store.readLog(50);
+    expect(log).toHaveLength(50);
+    expect(log[0]).toMatchObject({ id: "e2999", status: "error", reason: "model_failed" });
+    expect(log[49]).toMatchObject({ id: "e2950", status: "sent" });
+    const tail = await readTailLines(join(dir, "send-log.jsonl"), 100);
+    expect(tail.lines).toHaveLength(100);
+    expect(tail.bytesRead).toBeLessThan(statSync(join(dir, "send-log.jsonl")).size / 4);
+  });
+
+  it("con trozos pequeños y letras de varios bytes, las líneas salen enteras", async () => {
+    const dir = tempDir();
+    writeLog(dir, 20);
+    const all = readFileSync(join(dir, "send-log.jsonl"), "utf8").trim().split("\n");
+    const tail = await readTailLines(join(dir, "send-log.jsonl"), 7, { chunkSize: 5 });
+    expect(tail.lines).toEqual(all.slice(-7));
+    const everything = await readTailLines(join(dir, "send-log.jsonl"), 10_000, { chunkSize: 13 });
+    expect(everything.lines).toEqual(all);
   });
 });

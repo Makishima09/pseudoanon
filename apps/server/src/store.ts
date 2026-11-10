@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ClientRecord } from "@pseudoanon/guard";
 import type { StoredAccessCode } from "./auth.js";
@@ -131,6 +131,53 @@ const parseClients = (raw: unknown): StoredClient[] =>
 
 const identity = (c: ClientRecord): string => `${c.name.trim().toLowerCase()}\u0000${(c.taxId ?? "").replace(/[\s.-]/g, "").toUpperCase()}`;
 
+/** Lo más que se lee del final del registro de envíos para enseñarlo. */
+const MAX_TAIL_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Las últimas `maxLines` líneas de un fichero, leyéndolo de atrás hacia
+ * delante a trozos: el registro de envíos solo crece y enseñar los últimos no
+ * debe obligar a leerlo entero. Se para al tener las líneas, al llegar al
+ * principio o al leer `maxBytes`. La primera línea del trozo, si no empieza
+ * en el principio del fichero, puede estar a medias: se descarta.
+ */
+export const readTailLines = async (
+  path: string,
+  maxLines: number,
+  options: { chunkSize?: number; maxBytes?: number } = {},
+): Promise<{ lines: string[]; bytesRead: number }> => {
+  const chunkSize = options.chunkSize ?? 64 * 1024;
+  const maxBytes = options.maxBytes ?? MAX_TAIL_BYTES;
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(path, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { lines: [], bytesRead: 0 };
+    throw error;
+  }
+  try {
+    const size = (await handle.stat()).size;
+    const chunks: Buffer[] = [];
+    let position = size;
+    let newlines = 0;
+    while (position > 0 && newlines <= maxLines && size - position < maxBytes) {
+      const length = Math.min(chunkSize, position);
+      position -= length;
+      const chunk = Buffer.alloc(length);
+      await handle.read(chunk, 0, length, position);
+      chunks.unshift(chunk);
+      for (const byte of chunk) if (byte === 0x0a) newlines++;
+    }
+    let lines = Buffer.concat(chunks).toString("utf8").split("\n");
+    // Si no se llegó al principio, la primera puede estar cortada.
+    if (position > 0) lines = lines.slice(1);
+    lines = lines.filter((l) => l.trim() !== "");
+    return { lines: lines.slice(-maxLines), bytesRead: size - position };
+  } finally {
+    await handle.close();
+  }
+};
+
 export const createStore = async (dir: string): Promise<Store> => {
   await mkdir(dir, { recursive: true });
   const settingsPath = join(dir, "settings.json");
@@ -220,15 +267,10 @@ export const createStore = async (dir: string): Promise<Store> => {
     finishLog: (id, outcome) => appendLine({ id, at: new Date().toISOString(), update: true, ...outcome }),
 
     readLog: async (limit = 200) => {
-      let text: string;
-      try {
-        text = await readFile(logPath, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw error;
-      }
+      // Solo el final: cada envío ocupa como mucho dos líneas (lo que salió y su resultado).
+      const { lines } = await readTailLines(logPath, limit * 2);
       const byId = new Map<string, StoredLogEntry>();
-      for (const raw of text.split("\n")) {
+      for (const raw of lines) {
         if (raw.trim() === "") continue;
         let line: StoredLine;
         try {
