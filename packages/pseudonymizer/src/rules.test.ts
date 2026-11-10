@@ -275,3 +275,41 @@ describe("findIdentifiers: teléfonos internacionales (factura en inglés)", () 
     }
   });
 });
+
+describe("findIdentifiers: más formas de escribir un teléfono (P10-4)", () => {
+  const phoneIn = (text: string) => {
+    const found = findIdentifiers(text).filter((f) => f.kind === "phone");
+    return found.map((f) => text.slice(f.start, f.end));
+  };
+
+  it("con el prefijo entre paréntesis", () => {
+    expect(phoneIn("Llamar al (91) 555 12 34 mañana.")).toEqual(["(91) 555 12 34"]);
+    expect(phoneIn("Teléfono: (+34) 91 555 12 34.")).toEqual(["(+34) 91 555 12 34"]);
+    expect(phoneIn("Oficina (954) 12 34 56.")).toEqual(["(954) 12 34 56"]);
+  });
+
+  it("con un separador tras el 00", () => {
+    expect(phoneIn("Llamar al 00 44 20 7946 0958.")).toEqual(["00 44 20 7946 0958"]);
+    expect(phoneIn("Fax 00-49 30 12345678.")).toEqual(["00-49 30 12345678"]);
+  });
+
+  it("sin agrupar, solo tras una palabra de teléfono", () => {
+    expect(phoneIn("Tel. 00442079460958")).toEqual(["00442079460958"]);
+    expect(phoneIn("Phone: 00442079460958")).toEqual(["00442079460958"]);
+    expect(phoneIn("Móvil 00491711234567")).toEqual(["00491711234567"]);
+    // Sin la palabra, una ristra de cifras es más a menudo una referencia.
+    expect(phoneIn("Referencia 00442079460958")).toEqual([]);
+  });
+
+  it("los importes y las fechas siguen igual", () => {
+    expect(phoneIn("Importe (91) € y 12 34 €; fecha 12-03-2024.")).toEqual([]);
+  });
+});
+
+describe("findIdentifiers: un número entre paréntesis (P10-4)", () => {
+  it("el paréntesis que encierra el número entero no entra en él", () => {
+    const text = "Contacto (612 345 678) y (91) 555 12 34.";
+    const found = findIdentifiers(text).filter((f) => f.kind === "phone").map((f) => text.slice(f.start, f.end));
+    expect(found).toEqual(["612 345 678", "(91) 555 12 34"]);
+  });
+});

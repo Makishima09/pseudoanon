@@ -198,7 +198,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 3. Más formas jurídicas: S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L.,
     minúsculas y «Sociedad Limitada/Anónima/Cooperativa», «Comunidad de
     Bienes».
-  - [ ] 4. Teléfonos: prefijo entre paréntesis, separador tras «00» y «00…»
+  - [x] 4. Teléfonos: prefijo entre paréntesis, separador tras «00» y «00…»
     sin agrupar tras una palabra de teléfono.
   - [ ] 5. CIF, NIF K/L/M y NUSS con el control equivocado, también tapados
     (nunca importes).
@@ -638,7 +638,15 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   (`packages/guard/src/org-names.ts`). RED: los tests «P10-3» y «P10-9» de
   `org-names.test.ts` (las formas nuevas no se encontraban; una línea de
   200.000 caracteres tardaba 21,5 s). GREEN: 364 tests; la misma línea, en
-  milisegundos. Commit HASH_PENDIENTE.
+  milisegundos. Commit `c7b8453`.
+- 10/11/2026, P10-4: teléfonos con el prefijo entre paréntesis («(91) 555
+  12 34», «(+34) 91 555 12 34»; el paréntesis que encierra el número entero
+  se queda fuera), con un separador tras el 00 («00 44 20 7946 0958»,
+  «00-49 30 12345678») y sin agrupar tras una palabra de teléfono
+  («Tel. 00442079460958»; `PHONE_CONTEXT` admite ahora también «Tel:»,
+  «Phone» y «Mobile») (`packages/pseudonymizer/src/rules.ts`). RED: los
+  tests «P10-4» de `rules.test.ts` (ninguna de esas formas se encontraba).
+  GREEN: 368 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

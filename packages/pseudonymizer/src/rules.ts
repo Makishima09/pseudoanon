@@ -103,25 +103,30 @@ const EMAIL = new RegExp(
 /**
  * Plan de numeración español: móviles (6 y 7), fijos (8 y 9) y los de
  * servicios (80x, 90x), que también pueden identificar a un cliente. Los que
- * empiezan por 1 a 5 no son números de abonado.
+ * empiezan por 1 a 5 no son números de abonado. El prefijo puede ir entre
+ * paréntesis («(91) 555 12 34», «(+34) 91 555 12 34»): el paréntesis de
+ * apertura solo va con el número si cierra el prefijo; uno que encierra el
+ * número entero («(612 345 678)») se queda fuera.
  */
+const PHONE_SEP = `(?:${SEP}|\\)(?:${SPACES})?)`;
 const SPANISH_PHONE = new RegExp(
-  `(?<![\\p{L}\\p{N}+]|\\p{N}[.,]|[€$]\\s?)(?:(?:\\+|00)34${SEP}?)?[6-9](?:${SEP}?\\d){8}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
+  `(?<![\\p{L}\\p{N}+]|\\p{N}[.,]|[€$]\\s?)(?:(?:\\((?=(?:\\+|00)34\\)))?(?:\\+|00)34\\)?${SEP}?)?(?:\\((?=\\d{2,3}\\)))?[6-9](?:${PHONE_SEP}?\\d){8}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
   "gu",
 );
 /**
  * Con el prefijo internacional (E.164: de 8 a 15 cifras), agrupadas por espacios
  * (también finos o duros), puntos, guiones, rayas o paréntesis. El +34 sigue el
- * plan español. Con «00» en lugar del «+» («0044 20 7946 0958»), igual, pero
- * solo si va agrupado: una ristra de cifras sin separar es más a menudo una
- * referencia.
+ * plan español. Con «00» en lugar del «+» («0044 20 7946 0958», también con un
+ * separador tras el 00: «00 44 …», «00-49 …»), igual, pero solo si va agrupado
+ * o si lo dice delante una palabra de teléfono: una ristra de cifras sin
+ * separar es más a menudo una referencia.
  */
-const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])(?:\+|00)(?!34)[1-9](?:[ \u00A0\u2007\u2009\u202F.()\u2010-\u2015\u2212-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
+const INTERNATIONAL_PHONE = /(?<![\p{L}\p{N}+])(?:\+|00[ \u00A0.\-]?)(?!34)[1-9](?:[ \u00A0\u2007\u2009\u202F.()\u2010-\u2015\u2212-]{0,2}\d){7,14}(?![.,]?\p{N})/gu;
 const GROUPED = /\d\D+\d/u;
 const MONEY_AFTER =/^\s?(?:€|\$|eur(?:os?)?(?!\p{L}))/iu;
 /** «600.000.000» es más a menudo un importe: así escrito, solo es teléfono si lo dice delante. */
 const THOUSANDS = /^\d{3}\.\d{3}\.\d{3}$/;
-const PHONE_CONTEXT = /tel[eé]fono|tel\.|tlf|tfno|m[oó]vil|fijo|fax|whatsapp|sms|ll[aá]m/iu;
+const PHONE_CONTEXT = /tel[eé]fono|tel[.:]|tlf|tfno|m[oó]vil|fijo|fax|whatsapp|sms|ll[aá]m|phone|mobile/iu;
 
 type Rule = {
   kind: IdentifierKind;
@@ -152,7 +157,9 @@ const RULES: readonly Rule[] = [
   {
     kind: "phone",
     pattern: INTERNATIONAL_PHONE,
-    accept: (m, text, start, end) => notMoney(m, text, start, end) && (m.startsWith("+") || GROUPED.test(m)),
+    accept: (m, text, start, end) =>
+      notMoney(m, text, start, end) &&
+      (m.startsWith("+") || GROUPED.test(m) || PHONE_CONTEXT.test(text.slice(Math.max(0, start - 25), start))),
   },
 ];
 
