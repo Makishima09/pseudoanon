@@ -79,7 +79,9 @@ const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{M}\p{N}'’-]+
 export const personForms = (name: string): { aliases: string[]; capitalizedAliases: string[] } => {
   const seen = new Set<string>();
   const capitalizedAliases: string[] = [];
-  for (const word of wordsOf(name.replace(/,/g, " "))) {
+  // Un apellido compuesto («Pérez-Gómez») va entero y también por partes: «la Sra. Gómez» la nombra igual.
+  const words = wordsOf(name.replace(/,/g, " ")).flatMap((w) => (w.includes("-") ? [w, ...w.split("-")] : [w]));
+  for (const word of words) {
     const key = normaliseText(word);
     if (lettersIn(word) < 3 || NOT_A_NAME.has(key) || seen.has(key)) continue;
     seen.add(key);

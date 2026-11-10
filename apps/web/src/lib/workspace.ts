@@ -48,3 +48,14 @@ export const legendItems = (): { category: string; label: string }[] => [
   { category: "ADDRESS", label: "Dirección" },
   { category: "OTHER", label: "Otro dato" },
 ];
+
+/**
+ * Las marcas a mano y lo que se dejó a la vista valen para un texto concreto:
+ * con otro documento o con el texto editado, empiezan de cero. Si el texto no
+ * cambia, se quedan como estaban.
+ */
+export const marksForText = <M>(
+  previous: string,
+  next: string,
+  marks: { manual: M[]; ignored: string[] },
+): { manual: M[]; ignored: string[] } => (previous === next ? marks : { manual: [], ignored: [] });

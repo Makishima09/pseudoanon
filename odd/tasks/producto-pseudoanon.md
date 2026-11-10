@@ -209,7 +209,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 8. Servidor: comprobar antes de leer el cuerpo y limitar conexiones;
     acotar el PDF; leer el final del registro de envíos; sin pista de la
     clave en red; 429 de intentos en curso en segundos.
-  - [ ] 9. Menores: «d.» en minúscula, nombre y apellidos en columnas del
+  - [x] 9. Menores: «d.» en minúscula, nombre y apellidos en columnas del
     CSV, apellidos con guion, marcas que se reinician con otro documento y
     `org-names.ts` lineal.
   - [ ] 10. Todos los casos en la evaluación de fugas y línea «Juicio final»
@@ -687,8 +687,24 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   - c: el registro de envíos se lee desde el final, a trozos, hasta tener
     las últimas líneas (como mucho 8 MB), en lugar de leer el fichero entero
     (`apps/server/src/store.ts`). RED: los tests «P10-8c» de `store.test.ts`
-    (`readTailLines` no existía). Commit HASH_PENDIENTE.
+    (`readTailLines` no existía). Commit `5df2726`.
   GREEN: 383 tests.
+- 10/11/2026, P10-9 (menores): una «d.» en minúscula ya no abre un nombre
+  de una o dos letras ni uno que empieza por «el», «la», «de»…: hace falta
+  un nombre de al menos tres letras («D. Leocadio» sigue valiendo)
+  (`packages/guard/src/labels.ts`). En el CSV, «Apellidos», «Primer
+  apellido» y «Segundo apellido» se juntan con «Nombre»
+  (`apps/server/src/csv.ts`). Un apellido compuesto con guion da también
+  cada parte como alias («Pérez-Gómez» tapa también «Pérez» y
+  «Gómez»)
+  (`packages/guard/src/known-entities.ts`). Las marcas a mano y lo dejado a
+  la vista empiezan de cero al cargar otro documento o editar el texto
+  (`apps/web/src/lib/workspace.ts`, `Workspace.tsx`). `org-names.ts` lineal:
+  ya en P10-3. RED: los tests «P10-9» de `labels.test.ts` y `guard.test.ts`
+  («apartado d. El plazo» bloqueaba el envío), el del guion de
+  `known-entities.test.ts`, el de columnas de `csv.test.ts` y
+  `workspace.test.ts` (`marksForText` no existía). GREEN: 390 tests.
+  Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

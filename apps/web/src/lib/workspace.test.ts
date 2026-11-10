@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { legendItems, steps, workspaceKpis } from "./workspace.js";
+import { legendItems, marksForText, steps, workspaceKpis } from "./workspace.js";
 
 const NOW = new Date(2026, 10, 9, 18, 30);
 const at = (y: number, m: number, d: number, h = 10) => new Date(y, m, d, h).toISOString();
@@ -56,5 +56,18 @@ describe("legendItems", () => {
       "Otro dato",
     ]);
     expect(items[4]?.category).toBe("IBAN");
+  });
+});
+
+describe("marksForText (P10-9)", () => {
+  const marks = { manual: [{ value: "Quercus", kind: "other" as const }], ignored: ["María Pérez Gómez"] };
+
+  it("con otro documento o el texto editado, las marcas manuales y lo dejado a la vista empiezan de cero", () => {
+    expect(marksForText("Contrato de Quercus.", "Contrato de Quercus, revisado.", marks)).toEqual({ manual: [], ignored: [] });
+    expect(marksForText("Contrato de Quercus.", "Otra nómina.", marks)).toEqual({ manual: [], ignored: [] });
+  });
+
+  it("si el texto no cambia, se quedan", () => {
+    expect(marksForText("Contrato de Quercus.", "Contrato de Quercus.", marks)).toBe(marks);
   });
 });

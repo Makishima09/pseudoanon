@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiFailure } from "../api.js";
-import { steps, workspaceKpis } from "../lib/workspace.js";
+import { marksForText, steps, workspaceKpis } from "../lib/workspace.js";
 import type { Client, LogEntry, ManualKind, ManualMark, Mark, Preview, SendResult } from "../types.js";
 import { OriginalPanel } from "./OriginalPanel.js";
 import { OutgoingPanel } from "./OutgoingPanel.js";
@@ -97,13 +97,21 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
     setSendError(null);
   };
 
+  /** Otro documento o el texto editado: las marcas a mano y lo dejado a la vista empiezan de cero. */
+  const changeText = (next: string) => {
+    const marks = marksForText(draft, next, { manual, ignored });
+    setManual(marks.manual);
+    setIgnored(marks.ignored);
+    setDraft(next);
+  };
+
   const upload = async (file: File) => {
     setUploadBusy(true);
     setUploadError(null);
     try {
       const { text } = await api.upload<{ kind: string; text: string }>(file);
       edit();
-      setDraft(text);
+      changeText(text);
       setFileName(file.name);
     } catch (e) {
       onAuthError(e);
@@ -209,7 +217,7 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
           draft={draft}
           fileName={fileName}
           onDraftChange={(text) => {
-            setDraft(text);
+            changeText(text);
             setFileName(null);
           }}
           onUpload={(file) => void upload(file)}

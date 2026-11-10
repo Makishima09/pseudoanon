@@ -104,3 +104,16 @@ describe("findLabeledValues: valores en minúscula y en la línea siguiente (P10
     expect(values("Nombre:\nTrabajador: Leocadio Ficticio")).toEqual([["person", "Leocadio Ficticio", "Trabajador:"]]);
   });
 });
+
+describe("findLabeledValues: tratamientos sin nombre detrás (P10-9)", () => {
+  it("una «d.» en minúscula o un tratamiento seguido de un artículo no dan una persona de una o dos letras", () => {
+    expect(values("Ver el apartado d. El plazo vence el lunes.")).toEqual([]);
+    expect(values("Según la letra d. Al respecto, nada.")).toEqual([]);
+    expect(values("Firma D. Al")).toEqual([]);
+  });
+
+  it("la «D.» en mayúscula con un nombre sigue funcionando", () => {
+    expect(values("Comparece D. Leocadio Quimera Prado.")).toContainEqual(["person", "Leocadio Quimera Prado", "D."]);
+    expect(values("y Dña. Ana Ficticia")).toContainEqual(["person", "Ana Ficticia", "Dña."]);
+  });
+});

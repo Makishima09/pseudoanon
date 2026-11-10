@@ -51,3 +51,11 @@ describe("clientsFromCsv", () => {
     expect(() => clientsFromCsv(csv)).toThrow(/20\.000/);
   });
 });
+
+describe("clientsFromCsv: nombre y apellidos en columnas (P10-9)", () => {
+  it("junta «Nombre» con «Apellidos», o con «Primer apellido» y «Segundo apellido»", () => {
+    expect(clientsFromCsv("Nombre;Apellidos;NIF\nRosalía;Pérez Ficticia;00000000T").clients[0]).toMatchObject({ name: "Rosalía Pérez Ficticia", taxId: "00000000T" });
+    expect(clientsFromCsv("nombre,primer apellido,segundo apellido\nLeocadio,Quimera,Prado").clients[0]?.name).toBe("Leocadio Quimera Prado");
+    expect(clientsFromCsv("nombre,primer apellido,segundo apellido\nTalleres Ficticios S.L.,,").clients[0]?.name).toBe("Talleres Ficticios S.L.");
+  });
+});

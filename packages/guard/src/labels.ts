@@ -113,6 +113,11 @@ const lineValueEnd = (text: string, folded: string, from: number): number => {
  */
 const IDENTIFIER_RUN = /^[\p{L}\p{N}][\p{L}\p{N}/.-]*(?:[ ]\p{N}[\p{L}\p{N}/.-]*)*/u;
 
+const lettersIn = (value: string): number => value.match(/\p{L}/gu)?.length ?? 0;
+const normaliseWord = (word: string): string => fold(word).replace(/[^a-z]/g, "");
+/** Palabras que no abren un nombre tras un tratamiento: artículos, contracciones y preposiciones. */
+const NOT_A_NAME_START: ReadonlySet<string> = new Set(["el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "al", "del", "de", "en", "por", "para", "con", "y", "o", "a"]);
+
 const trimValue = (value: string): string => value.replace(/[\s.,;:]+$/u, "").replace(/^[\s:]+/u, "");
 
 export const findLabeledValues = (text: string): LabeledValue[] => {
@@ -164,7 +169,13 @@ export const findLabeledValues = (text: string): LabeledValue[] => {
   for (const m of folded.matchAll(HONORIFIC_RE)) {
     const from = m.index + m[0].length;
     const runEnd = nameRunEnd(text, from, false);
-    add("person", trimValue(text.slice(from, runEnd)), text.slice(m.index, from).trimEnd());
+    const value = trimValue(text.slice(from, runEnd));
+    // Tras un tratamiento, un nombre de verdad: al menos tres letras y que no empiece por un artículo o una
+    // preposición («apartado d. El plazo», «letra d. Al respecto»). Una persona de una o dos letras no se
+    // taparía y la comprobación final bloquearía el envío.
+    const first = normaliseWord(value.split(/\s+/)[0] ?? "");
+    if (lettersIn(value) < 3 || NOT_A_NAME_START.has(first)) continue;
+    add("person", value, text.slice(m.index, from).trimEnd());
   }
 
   // «…, D. Leocadio Quimera Prado, mayor de edad, …, en adelante, EL TRABAJADOR»: el primer nombre de la frase.

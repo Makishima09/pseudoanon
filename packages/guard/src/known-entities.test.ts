@@ -102,3 +102,12 @@ describe("entitiesFromClients: el tipo guardado manda", () => {
     expect(entitiesFromClients([{ name: "Talleres Ficticios SL", kind: "person" }])[0]?.kind).toBe("person");
   });
 });
+
+describe("entitiesFromClients: apellidos compuestos con guion (P10-9)", () => {
+  it("cada parte del apellido es también una forma suelta, con mayúscula", () => {
+    const [person] = entitiesFromClients([{ name: "PÉREZ-GÓMEZ FICTICIA, ROSALÍA" }]);
+    expect(person?.capitalizedAliases).toEqual(expect.arrayContaining(["PÉREZ-GÓMEZ", "PÉREZ", "GÓMEZ", "FICTICIA", "ROSALÍA"]));
+    const session = createPseudonymizer({ knownEntities: entitiesFromClients([{ name: "Rosalía Pérez-Gómez Ficticia" }]) }).createSession();
+    expect(session.mask("Habló con la Sra. Gómez y con Pérez.")).not.toMatch(/Gómez|Pérez/);
+  });
+});

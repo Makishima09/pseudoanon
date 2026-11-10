@@ -532,3 +532,12 @@ describe("P10-7: el texto fijo del sistema no se compara con el registro ni con 
     expect(findIdentifiers(SYSTEM_PROMPT)).toEqual([]);
   });
 });
+
+describe("P10-9: una «d.» suelta no bloquea el envío", () => {
+  it("«apartado d. El plazo…» se envía sin falsas alarmas", async () => {
+    const { guard } = guardWith({ detector: { detect: async () => [] } });
+    const text = "Según el apartado d. El plazo vence el lunes.";
+    const result = await guard.send({ ...SEND, text }, KEY);
+    expect(result.answer).toContain(text);
+  });
+});

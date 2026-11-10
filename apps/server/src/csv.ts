@@ -52,10 +52,14 @@ const headerKey = (value: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 
-type Field = "name" | "taxId" | "email" | "phone" | "aliases";
+type Field = "name" | "surnames" | "firstSurname" | "secondSurname" | "taxId" | "email" | "phone" | "aliases";
 
 const HEADERS: Readonly<Record<Field, readonly string[]>> = {
   name: ["nombre", "razonsocial", "nombrerazonsocial", "nombreorazonsocial", "cliente", "denominacion", "name"],
+  // Si los apellidos van en otra columna, se juntan con el nombre.
+  surnames: ["apellidos", "apellido", "surname", "surnames", "lastname"],
+  firstSurname: ["primerapellido", "apellido1", "1apellido"],
+  secondSurname: ["segundoapellido", "apellido2", "2apellido"],
   taxId: ["nif", "cif", "nifcif", "dni", "nie", "dninie", "dninif", "taxid"],
   email: ["correo", "email", "mail", "correoelectronico", "emails"],
   phone: ["telefono", "tel", "movil", "telefonomovil", "phone", "telefonos"],
@@ -66,14 +70,25 @@ export class CsvError extends Error {}
 
 /**
  * Los clientes de un CSV. Los alias van en una columna, separados por «|» o
- * «;». Una fila sin nombre ni NIF se salta (y se cuenta).
+ * «;». Si los apellidos van aparte («Apellidos», o «Primer apellido» y
+ * «Segundo apellido»), se juntan con el nombre. Una fila sin nombre ni NIF se
+ * salta (y se cuenta).
  */
 export const clientsFromCsv = (input: string): { clients: ClientRecord[]; skipped: number } => {
   const rows = parseCsv(input);
   const [header, ...data] = rows;
   if (header === undefined) throw new CsvError("El CSV está vacío.");
   const column = (field: Field): number => header.findIndex((h) => HEADERS[field].includes(headerKey(h)));
-  const index = { name: column("name"), taxId: column("taxId"), email: column("email"), phone: column("phone"), aliases: column("aliases") };
+  const index = {
+    name: column("name"),
+    surnames: column("surnames"),
+    firstSurname: column("firstSurname"),
+    secondSurname: column("secondSurname"),
+    taxId: column("taxId"),
+    email: column("email"),
+    phone: column("phone"),
+    aliases: column("aliases"),
+  };
   if (index.name < 0) throw new CsvError("El CSV necesita una columna «nombre» (o «razón social») en la primera fila.");
   if (data.length > MAX_CLIENTS) throw new CsvError("El CSV tiene más de 20.000 clientes; divídelo en varios.");
   const cell = (row: string[], i: number): string => (i < 0 ? "" : (row[i] ?? "").trim());
@@ -81,7 +96,9 @@ export const clientsFromCsv = (input: string): { clients: ClientRecord[]; skippe
   let skipped = 0;
   for (const row of data) {
     const client: ClientRecord = {
-      name: cell(row, index.name),
+      name: [cell(row, index.name), cell(row, index.surnames), cell(row, index.firstSurname), cell(row, index.secondSurname)]
+        .filter((part) => part !== "")
+        .join(" "),
       taxId: cell(row, index.taxId),
       email: cell(row, index.email),
       phone: cell(row, index.phone),
