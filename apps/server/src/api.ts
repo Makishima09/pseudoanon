@@ -40,6 +40,11 @@ export interface ApiResponse {
 }
 
 export interface Api {
+  /**
+   * Lo que se puede comprobar sin el cuerpo: host, origen y sesión. Si
+   * devuelve una respuesta, se contesta con ella sin leer el cuerpo.
+   */
+  precheck(request: Omit<ApiRequest, "body">): ApiResponse | null;
   handle(request: ApiRequest): Promise<ApiResponse>;
 }
 
@@ -125,11 +130,12 @@ const parseJson = (body: Buffer): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-const publicSettings = (s: Settings) => ({
+/** Los ajustes que se enseñan. El final de la clave, solo en la propia cajita: a otro equipo de la red, solo si hay clave. */
+const publicSettings = (s: Settings, local: boolean) => ({
   model: s.model,
   networkMode: s.networkMode,
   hasApiKey: s.apiKey !== null,
-  apiKeyHint: s.apiKey === null ? null : s.apiKey.slice(-4),
+  apiKeyHint: s.apiKey === null || !local ? null : s.apiKey.slice(-4),
   hasAccessCode: s.accessCode !== null,
 });
 
@@ -158,6 +164,8 @@ export const createApi = (options: ApiOptions): Api => {
     // Se reserva antes de esperar a scrypt: los intentos a la vez cuentan ya.
     const wait = limiter.reserve(req.remoteAddress);
     if (wait > 0) {
+      // Si solo frenan los intentos que aún se están comprobando, se puede volver enseguida.
+      if (limiter.inFlightOnly(req.remoteAddress)) return fail(429, "too_many_attempts", "Hay otros intentos comprobándose. Inténtalo de nuevo en unos segundos.");
       const minutes = Math.max(1, Math.ceil(wait / 60_000));
       return fail(429, "too_many_attempts", `Demasiados intentos fallidos. Espera ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.`);
     }
@@ -265,7 +273,7 @@ export const createApi = (options: ApiOptions): Api => {
     // Con otro código, nadie sigue dentro con el viejo. Desde la propia cajita, la interfaz pide otra sesión sola.
     if (patch.accessCode !== undefined) sessions.clear();
     return ok({
-      ...publicSettings(next),
+      ...publicSettings(next, isLoopback(req.remoteAddress)),
       restartRequired: next.networkMode !== options.network.mode,
       ...(generatedAccessCode === undefined ? {} : { generatedAccessCode }),
     });
@@ -338,7 +346,10 @@ export const createApi = (options: ApiOptions): Api => {
     { pattern: /^\/api\/extract$/, methods: { POST: extractDocument } },
     {
       pattern: /^\/api\/settings$/,
-      methods: { GET: async () => ok({ ...publicSettings(store.settings()), tlsFingerprint: options.network.tlsFingerprint ?? null }), PUT: updateSettings },
+      methods: {
+        GET: async (req) => ok({ ...publicSettings(store.settings(), isLoopback(req.remoteAddress)), tlsFingerprint: options.network.tlsFingerprint ?? null }),
+        PUT: updateSettings,
+      },
     },
     {
       pattern: /^\/api\/clients$/,
@@ -362,14 +373,23 @@ export const createApi = (options: ApiOptions): Api => {
     { pattern: /^\/api\/log$/, methods: { GET: async () => ok({ entries: await store.readLog() }) } },
   ];
 
+  /** Host, origen y sesión: todo lo que no necesita el cuerpo. */
+  const precheck = (req: Omit<ApiRequest, "body">): ApiResponse | null => {
+    if (!isAllowedRequest(req.headers, allowedHosts(), options.network.secure === true)) return fail(403, "forbidden", "Petición rechazada: no viene de esta aplicación.");
+    const route = routes.find((r) => r.pattern.test(req.path));
+    if (route !== undefined && route.open !== true && !sessions.valid(req.headers["x-session-token"]))
+      return fail(401, "session_required", "La sesión ha caducado. Recarga la página.");
+    return null;
+  };
+
   return {
+    precheck,
     async handle(req) {
-      if (!isAllowedRequest(req.headers, allowedHosts(), options.network.secure === true)) return fail(403, "forbidden", "Petición rechazada: no viene de esta aplicación.");
+      const refused = precheck(req);
+      if (refused !== null) return refused;
       for (const route of routes) {
         const match = route.pattern.exec(req.path);
         if (match === null) continue;
-        if (route.open !== true && !sessions.valid(req.headers["x-session-token"]))
-          return fail(401, "session_required", "La sesión ha caducado. Recarga la página.");
         const handler = route.methods[req.method];
         if (handler === undefined) return fail(405, "method_not_allowed", "Método no permitido.");
         try {

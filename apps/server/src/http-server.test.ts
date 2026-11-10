@@ -145,3 +145,59 @@ describe("createHttpServer en modo red: HTTPS", () => {
     expect(plain === null || plain.status !== 200).toBe(true);
   });
 });
+
+describe("createHttpServer: comprobar antes de leer el cuerpo y limitar (P10-8a)", () => {
+  const startWith = async (options: { maxConcurrentBodies?: number; slow?: boolean } = {}) => {
+    const staticDir = mkdtempSync(join(tmpdir(), "pseudoanon-web-"));
+    writeFileSync(join(staticDir, "index.html"), "<!doctype html><title>pseudoanon</title>");
+    const seen: ApiRequest[] = [];
+    let port = 0;
+    const server = createHttpServer({
+      api: {
+        precheck: (req) => (req.headers["x-session-token"] === "bueno" ? null : { status: 401, body: { error: { code: "session_required" } } }),
+        handle: async (req) => {
+          seen.push(req);
+          return { status: 200, body: { ok: true } };
+        },
+      },
+      staticDir,
+      allowedHosts: () => new Set([`127.0.0.1:${port}`]),
+      ...(options.maxConcurrentBodies === undefined ? {} : { maxConcurrentBodies: options.maxConcurrentBodies }),
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    port = (server.address() as AddressInfo).port;
+    closers.push(async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(staticDir, { recursive: true, force: true });
+    });
+    return { server, port, seen, host: `127.0.0.1:${port}` };
+  };
+
+  it("sin sesión, contesta 401 sin leer el cuerpo (ni siquiera uno demasiado grande)", async () => {
+    const { port, seen, host } = await startWith();
+    const res = await send(port, "POST", "/api/preview", { host }, Buffer.alloc(3 * 1024 * 1024, 0x61));
+    expect(res.status).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  it("como mucho N cuerpos a la vez: el siguiente recibe 503 sin esperar", async () => {
+    const { port, host } = await startWith({ maxConcurrentBodies: 1 });
+    // Una petición que empieza a mandar el cuerpo y se queda a medias.
+    const first = request({ host: "127.0.0.1", port, method: "POST", path: "/api/preview", headers: { host, "x-session-token": "bueno", "content-length": "100" } });
+    first.on("error", () => undefined);
+    first.write("a".repeat(10));
+    await new Promise((r) => setTimeout(r, 150));
+    const second = await send(port, "POST", "/api/preview", { host, "x-session-token": "bueno" }, Buffer.from("{}"));
+    expect(second.status).toBe(503);
+    first.destroy();
+  });
+
+  it("limita las conexiones y los tiempos de espera", async () => {
+    const { server } = await startWith();
+    expect(server.maxConnections).toBeGreaterThan(0);
+    expect(server.maxConnections).toBeLessThanOrEqual(256);
+    expect(server.headersTimeout).toBeLessThanOrEqual(30_000);
+    expect(server.requestTimeout).toBeLessThanOrEqual(120_000);
+  });
+});

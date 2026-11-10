@@ -505,3 +505,43 @@ describe("registro de envíos: se apunta antes de salir", () => {
     expect((await log())[0]).toMatchObject({ status: "pending", prompt: OUTGOING.prompt });
   });
 });
+
+describe("P10-8: comprobación previa, pista de la clave y mensajes de espera", () => {
+  it("precheck: host, origen y sesión sin el cuerpo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
+    dirs.push(dir);
+    const store = await createStore(dir);
+    const api = createApi({ store, guard: createGuard({ knownEntities: () => [] }), network: { mode: "local", allowedHosts: new Set([HOST]) } });
+    const base = { method: "POST", path: "/api/preview", remoteAddress: "127.0.0.1" };
+    expect(api.precheck({ ...base, headers: { host: "evil.example:4317" } })?.status).toBe(403);
+    expect(api.precheck({ ...base, headers: { host: HOST } })?.status).toBe(401);
+    expect(api.precheck({ ...base, path: "/api/session", headers: { host: HOST } })).toBeNull();
+    const { token } = (await api.handle({ ...base, path: "/api/session", headers: { host: HOST }, body: Buffer.alloc(0) })).body as { token: string };
+    expect(api.precheck({ ...base, headers: { host: HOST, "x-session-token": token } })).toBeNull();
+  });
+
+  it("desde otro equipo de la red, los ajustes no dicen el final de la clave; desde la cajita, sí", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { apiKey: "sk-ant-ficticia-1234", accessCode: "codigo-ficticio-1" });
+    const local = (await authed("GET", "/api/settings")).body as { apiKeyHint: string | null };
+    expect(local.apiKeyHint).toBe("1234");
+    const remote = "192.168.1.50";
+    const { token } = (await call("POST", "/api/session", { accessCode: "codigo-ficticio-1" }, {}, remote)).body as { token: string };
+    const fromLan = (await call("GET", "/api/settings", undefined, { "x-session-token": token }, remote)).body as { hasApiKey: boolean; apiKeyHint: string | null };
+    expect(fromLan).toMatchObject({ hasApiKey: true, apiKeyHint: null });
+    const saved = (await call("PUT", "/api/settings", { model: "claude-opus-5" }, { "x-session-token": token }, remote)).body as { apiKeyHint: string | null };
+    expect(saved.apiKeyHint).toBeNull();
+  });
+
+  it("un 429 solo por intentos en curso dice «en unos segundos»; uno por fallos, minutos", async () => {
+    const { call, authed } = await setup({ mode: "lan" });
+    await authed("PUT", "/api/settings", { accessCode: "codigo-ficticio-1" });
+    const responses = await Promise.all(Array.from({ length: 12 }, (_, k) => call("POST", "/api/session", { accessCode: `mal-${k}` }, {}, "192.168.1.33")));
+    const busy = responses.filter((r) => r.status === 429);
+    expect(busy.length).toBeGreaterThan(0);
+    for (const r of busy) expect((r.body as { error: { message: string } }).error.message).toMatch(/en unos segundos/);
+    const later = await call("POST", "/api/session", { accessCode: "mal" }, {}, "192.168.1.33");
+    expect(later.status).toBe(429);
+    expect((later.body as { error: { message: string } }).error.message).toMatch(/minuto/);
+  });
+});

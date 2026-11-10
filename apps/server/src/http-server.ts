@@ -81,6 +81,25 @@ const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
   res.end(data);
 };
 
+/**
+ * Un cuerpo que no se va a leer: se descarta lo que llegue (así quien lo manda
+ * recibe la respuesta en lugar de un corte) y, si sigue llegando mucho, se corta.
+ */
+const discardBody = (req: IncomingMessage): void => {
+  let size = 0;
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX_JSON_BYTES * 4) req.destroy();
+  });
+  req.on("error", () => undefined);
+  req.resume();
+};
+
+/** Cuerpos que se leen a la vez, como mucho: más esperarían en memoria. */
+export const MAX_CONCURRENT_BODIES = 8;
+/** Conexiones abiertas a la vez, como mucho: la oficina no necesita más. */
+export const MAX_CONNECTIONS = 128;
+
 const headersOf = (req: IncomingMessage): Record<string, string | undefined> => {
   const out: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(req.headers)) out[key] = Array.isArray(value) ? value.join(", ") : value;
@@ -88,7 +107,9 @@ const headersOf = (req: IncomingMessage): Record<string, string | undefined> => 
 };
 
 export interface HttpServerOptions {
-  api: Api;
+  /** `precheck`, si está, se mira antes de leer el cuerpo. */
+  api: Pick<Api, "handle"> & Partial<Pick<Api, "precheck">>;
+  maxConcurrentBodies?: number;
   /** La interfaz compilada (`apps/web/dist`). */
   staticDir: string;
   allowedHosts: () => ReadonlySet<string>;
@@ -135,21 +156,36 @@ export const createHttpServer = (options: HttpServerOptions): Server => {
   };
 
   const secure = options.tls !== undefined;
+  const maxBodies = options.maxConcurrentBodies ?? MAX_CONCURRENT_BODIES;
+  let reading = 0;
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
     void (async () => {
       const pathname = (req.url ?? "/").split("?")[0] ?? "/";
       const headers = headersOf(req);
       try {
         if (pathname.startsWith("/api/")) {
+          const meta = { method: req.method ?? "GET", path: pathname, headers, remoteAddress: req.socket.remoteAddress ?? "" };
+          // Host, origen y sesión antes de leer nada: un extraño no hace que se guarde su cuerpo en memoria.
+          const refused = options.api.precheck?.(meta) ?? null;
+          if (refused !== null) {
+            discardBody(req);
+            sendJson(res, refused.status, refused.body);
+            return;
+          }
+          if (reading >= maxBodies) {
+            discardBody(req);
+            sendJson(res, 503, { error: { code: "busy", message: "Hay demasiadas peticiones a la vez. Inténtalo de nuevo en unos segundos." } });
+            return;
+          }
           const limit = pathname === "/api/extract" ? MAX_UPLOAD_BYTES : MAX_JSON_BYTES;
-          const body = await readBody(req, limit);
-          const result = await options.api.handle({
-            method: req.method ?? "GET",
-            path: pathname,
-            headers,
-            body,
-            remoteAddress: req.socket.remoteAddress ?? "",
-          });
+          reading++;
+          let body: Buffer;
+          try {
+            body = await readBody(req, limit);
+          } finally {
+            reading--;
+          }
+          const result = await options.api.handle({ ...meta, body });
           sendJson(res, result.status, result.body);
           return;
         }
@@ -173,9 +209,17 @@ export const createHttpServer = (options: HttpServerOptions): Server => {
     })();
   };
 
-  return options.tls === undefined
-    ? createServer(handler)
-    : (createHttpsServer({ key: options.tls.key, cert: options.tls.cert, minVersion: "TLSv1.2" }, handler) as unknown as Server);
+  const server =
+    options.tls === undefined
+      ? createServer(handler)
+      : (createHttpsServer({ key: options.tls.key, cert: options.tls.cert, minVersion: "TLSv1.2" }, handler) as unknown as Server);
+  // Límites: conexiones abiertas, y cuánto se espera a las cabeceras y a la petición entera (un documento de 10 MB por la red
+  // de la oficina cabe de sobra en un minuto).
+  server.maxConnections = MAX_CONNECTIONS;
+  server.headersTimeout = 20_000;
+  server.requestTimeout = 60_000;
+  server.keepAliveTimeout = 5_000;
+  return server;
 };
 
 export type { Server };

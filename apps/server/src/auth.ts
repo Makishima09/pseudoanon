@@ -97,6 +97,8 @@ export interface CodeLimiter {
   succeed(address: string): void;
   /** Acaba una reserva sin contar fallo (el intento no llegó a comprobarse). */
   release(address: string): void;
+  /** Si lo único que frena a esa dirección son intentos todavía en curso (no fallos): se puede volver en segundos. */
+  inFlightOnly(address: string): boolean;
   /** Cuántas direcciones se recuerdan (acotado). */
   size(): number;
 }
@@ -132,17 +134,19 @@ export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter
     while (byAddress.size >= maxEntries) byAddress.delete(byAddress.keys().next().value as string);
   };
 
-  const check = (address: string): number => {
+  const waitFor = (address: string, countPending: boolean): number => {
     const t = now();
     if (lockedUntil > t) return lockedUntil - t;
     const entry = byAddress.get(address);
     const live = entry !== undefined && entry.resetAt > t;
-    const count = (live ? entry.count : 0) + (pendingByAddress.get(address) ?? 0);
+    const mine = countPending ? (pendingByAddress.get(address) ?? 0) : 0;
+    const count = (live ? entry.count : 0) + mine;
     if (count >= perIp.max) return live ? entry.resetAt - t : perIp.windowMs;
     const recent = failures.filter((at) => at > t - global.windowMs).length;
-    if (recent + pending >= global.max) return Math.min(baseLockMs * 2 ** lockouts, maxLockMs);
+    if (recent + (countPending ? pending : 0) >= global.max) return Math.min(baseLockMs * 2 ** lockouts, maxLockMs);
     return 0;
   };
+  const check = (address: string): number => waitFor(address, true);
 
   const release = (address: string) => {
     const mine = pendingByAddress.get(address) ?? 0;
@@ -186,6 +190,7 @@ export const createCodeLimiter = (options: CodeLimiterOptions = {}): CodeLimiter
       failures = [];
       lockouts = 0;
     },
+    inFlightOnly: (address) => waitFor(address, true) > 0 && waitFor(address, false) === 0,
     size: () => byAddress.size,
   };
 };
