@@ -316,12 +316,19 @@ export const composePrompt = (instruction: string, text: string): string =>
  * Lo que tiene forma de DNI o NIE aunque su letra no cuadre («12345678A»):
  * una errata sigue identificando a alguien, y tapar de más se restaura. Con
  * siete cifras también: así se escriben los DNI sin el cero delante. La
- * letra va pegada, tras un guion o, si es mayúscula, tras un espacio («12345678
- * a Hacienda» no). Se devuelve compacto y en mayúsculas.
+ * letra va pegada, tras un guion o un punto o, si es mayúscula, tras un
+ * espacio («12345678 a Hacienda» no). Las cifras pueden ir en grupos de millar
+ * con puntos o espacios («12.345.678-A», «12 345 678 A») y la X, Y o Z, seguida
+ * de un guion, un punto o un espacio («X 1234567 A»). Los caracteres invisibles
+ * de formato (Cf) no cortan la forma: se busca sin ellos. Se devuelve compacto
+ * y en mayúsculas.
  */
-const TAX_ID_SHAPE = /(?<![\p{L}\p{N}])(?:\d{7,8}|[XYZxyz][-.]?\d{7})(?:-?[A-Za-z]| [A-Z])(?![\p{L}\p{N}])/gu;
+const TAX_ID_SHAPE =
+  /(?<![\p{L}\p{N}])(?:\d{7,8}|\d{1,2}(?:[.  ]\d{3}){2}|[XYZxyz][-.  ]?(?:\d{7}|\d(?:[.  ]\d{3}){2}))(?:[-.]?[A-Za-z]|[  ][A-Z])(?![\p{L}\p{N}])/gu;
+const INVISIBLES = /\p{Cf}/gu;
 const compactId = (value: string): string => value.replace(/[\s.-]/g, "").toUpperCase();
-export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
+export const taxIdShapes = (text: string): string[] =>
+  [...text.replace(INVISIBLES, "").matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
 
 const FULL_PLACEHOLDER = /^\{\{[A-Z_]+_\d+\}\}$/;
 const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
