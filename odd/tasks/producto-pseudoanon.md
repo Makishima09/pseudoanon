@@ -561,6 +561,17 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
     60 intentos se comprobaban; ahora 5 y 20, el resto 429). Commit
     `9c353b7`.
   GREEN: 353 tests; `pnpm build` sin errores.
+  - Ronda 2, JD-1 (resto): la forma admite de uno a tres espacios, también
+    duros, de cifra o finos, como la regla del DNI, y los invisibles (Cf) ya
+    no se quitan de todo el texto: van entre las cifras o en los separadores
+    y, junto a una palabra, la separan («DNI», invisible, «12345678A»). Los
+    códigos conocidos aceptan esos espacios, hasta tres seguidos
+    (`packages/guard/src/guard.ts`,
+    `packages/pseudonymizer/src/known-values.ts`). RED: el test de
+    `guard.test.ts` «… varios espacios, espacios finos o un invisible junto a
+    la palabra…» («DNI 12  345  678 A» fallaba al tapar y «NIE X  1234567  A»
+    salía sin tapar). Commit `96bb3bf`. GREEN: 354 tests; `pnpm build` sin
+    errores.
 
 ## Siguiente paso
 
