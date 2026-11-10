@@ -34,8 +34,9 @@ tipos de dato, y luego tres partes:
    Al pulsar «Ver lo que sale», cada dato se convierte en su marcador delante
    de quien mira.
 3. **Respuesta.** El envío y la respuesta de la IA, con los datos
-   restaurados y resaltados, y con su formato (negrita, títulos y viñetas).
-   «Copiar respuesta» la copia sin símbolos, lista para pegarla en un correo.
+   restaurados y resaltados, y con su formato (negrita, títulos, viñetas,
+   tablas y rayas). «Copiar respuesta» la copia con formato y en texto, sin
+   símbolos, lista para pegarla en un correo (Outlook, Gmail).
 
 Además: **Clientes** (el registro: se importa un CSV y se tapa siempre lo que
 hay en él), **Historial de envíos** (qué salió, cuándo y con qué modelo, ya

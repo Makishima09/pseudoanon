@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { answerPieces, answerPlainText } from "../lib/answer.js";
+import { answerBlocks, answerHtml, answerPlainText, type AnswerPiece, type CellAlign } from "../lib/answer.js";
 import { categoryLabel, segmentByMarks } from "../lib/text.js";
 import { sendHint } from "../lib/workspace.js";
-import type { SendResult } from "../types.js";
+import type { RestoredMark, SendResult } from "../types.js";
 import { Icon } from "./Icon.js";
 import { Notice } from "./Notice.js";
 
@@ -20,16 +20,51 @@ type Props = {
   onSend: () => void;
 };
 
+/** Copia con formato (HTML, para Outlook o Gmail) y en texto; si el navegador no lo deja, solo el texto. */
+const writeClipboard = async (html: string, plain: string) => {
+  if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard.write === "function") {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" }),
+        }),
+      ]);
+      return;
+    } catch {
+      // Sigue con solo el texto.
+    }
+  }
+  await navigator.clipboard.writeText(plain);
+};
+
+/** Los trozos de una línea o una celda: negrita y datos restaurados resaltados. */
+const Pieces = ({ pieces }: { pieces: AnswerPiece<RestoredMark>[] }) => (
+  <>
+    {pieces.map((piece, i) => {
+      if (piece.mark === undefined) return piece.bold ? <strong key={i}>{piece.text}</strong> : <span key={i}>{piece.text}</span>;
+      const restored = (
+        <mark key={i} className={`hl hl--restored cat-${piece.mark.category}`} title={`Restaurado: ${categoryLabel(piece.mark.category, 1)}`}>
+          {piece.text}
+        </mark>
+      );
+      return piece.bold ? <strong key={i}>{restored}</strong> : restored;
+    })}
+  </>
+);
+
+const alignClass = (align: CellAlign | undefined) => (align === "right" ? "align-right" : align === "center" ? "align-center" : undefined);
+
 export const ResponsePanel = (props: Props) => {
   const [copied, setCopied] = useState(false);
   const canSend = props.ready && props.hasApiKey && props.instruction.trim() !== "" && !props.busy;
   // La respuesta llega en Markdown: se pinta y se copia sin sus símbolos.
-  const pieces = props.result === null ? [] : answerPieces(segmentByMarks(props.result.answer, props.result.restoredMarks));
+  const blocks = props.result === null ? [] : answerBlocks(segmentByMarks(props.result.answer, props.result.restoredMarks));
 
   const copy = async () => {
     if (props.result === null) return;
     try {
-      await navigator.clipboard.writeText(answerPlainText(pieces));
+      await writeClipboard(answerHtml(blocks), answerPlainText(blocks));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -96,15 +131,38 @@ export const ResponsePanel = (props: Props) => {
               <Notice tone="warning">La respuesta se ha cortado por larga.</Notice>
             )}
             <div className="doc doc--answer">
-              {pieces.map((piece, i) => {
-                if (piece.mark === undefined) return piece.bold ? <strong key={i}>{piece.text}</strong> : <span key={i}>{piece.text}</span>;
-                const restored = (
-                  <mark key={i} className={`hl hl--restored cat-${piece.mark.category}`} title={`Restaurado: ${categoryLabel(piece.mark.category, 1)}`}>
-                    {piece.text}
-                  </mark>
-                );
-                return piece.bold ? <strong key={i}>{restored}</strong> : restored;
-              })}
+              {blocks.map((block, b) =>
+                block.kind === "rule" ? (
+                  <hr key={b} className="answer-rule" />
+                ) : block.kind === "text" ? (
+                  <div key={b}>
+                    <Pieces pieces={block.pieces} />
+                  </div>
+                ) : (
+                  <table key={b} className="answer-table">
+                    <thead>
+                      <tr>
+                        {block.head.map((cell, c) => (
+                          <th key={c} scope="col" className={alignClass(block.align[c])}>
+                            <Pieces pieces={cell} />
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, r) => (
+                        <tr key={r}>
+                          {row.map((cell, c) => (
+                            <td key={c} className={alignClass(block.align[c])}>
+                              <Pieces pieces={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ),
+              )}
             </div>
           </div>
         )}

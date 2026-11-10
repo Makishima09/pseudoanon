@@ -346,6 +346,13 @@ dialog::backdrop { background: rgb(23 32 43 / 32%); }
 .chip--dashed { border-style: dashed; }
 .answer { display: grid; gap: var(--s3); }
 .answer__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2); }
+/* Tablas y rayas de la respuesta (Markdown). Sin cortar palabras: si no cabe, la respuesta se desplaza. */
+.answer-table { border-collapse: collapse; margin: var(--s2) 0; font-size: 13.5px; line-height: 1.5; white-space: normal; overflow-wrap: normal; }
+.answer-table th, .answer-table td { border: 1px solid var(--border-strong); padding: 6px var(--s3); text-align: left; vertical-align: top; }
+.answer-table th { background: var(--surface-muted); font-weight: 600; }
+.answer-table .align-right { text-align: right; font-variant-numeric: tabular-nums; }
+.answer-table .align-center { text-align: center; }
+.answer-rule { border: 0; border-top: 1px solid var(--border-strong); margin: var(--s3) 0; }
 
 /* Otras pantallas */
 .page { display: grid; gap: var(--s5); }
