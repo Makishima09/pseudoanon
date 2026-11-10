@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 a P11 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 a P12 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -221,6 +221,13 @@ la «oficina virtual» y la imagen de la cajita.
     «Copiar respuesta» sin símbolos.
   - [x] B. La instrucción y sus sugerencias, en la parte 1 (las dos vistas),
     encima de «Ver lo que sale»; la pista de envío pide escribirla arriba.
+
+- [x] P12. Tablas en la respuesta:
+  - [x] 1. Tablas de Markdown (con fila separadora) como `<table>`, con
+    negrita y datos restaurados en las celdas.
+  - [x] 2. Rayas (`---`, `***`, `___`) como `<hr>`.
+  - [x] 3. «Copiar respuesta» en HTML con estilos en línea y escapado, y en
+    texto (tabuladores entre celdas); si no se puede, solo texto.
 
 ## Criterios de aceptación
 
@@ -769,11 +776,31 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   y el test «sendHint (P11)» de `lib/workspace.test.ts` (`sendHint is not a
   function`). GREEN: 404 tests en 30 ficheros; `pnpm build` sin errores.
   Commit `da4243a`.
+- 10/11/2026, P12 (escritor delegado, una ruta): Claude respondió a
+  «Redacta una respuesta formal para el cliente» con una tabla de Markdown,
+  que salía con las barras a la vista.
+  - Tablas: líneas seguidas que empiezan y acaban en `|`, con la segunda
+    separadora (`|---|:--:|`), son una tabla de verdad, con la cabecera en
+    `<thead>`. Dentro de las celdas siguen la negrita y los datos restaurados
+    (un `|` dentro de un dato restaurado no parte la celda; `\|` se queda
+    tal cual). La alineación de la separadora manda; si no la hay, las
+    columnas de cifras van a la derecha. Sin fila separadora, texto.
+  - Rayas: una línea con solo `---`, `***` o `___` es un `<hr>`.
+  - Copia: `navigator.clipboard.write` con `text/html` (párrafos, `<br>`,
+    `<strong>`, tabla con bordes en línea, sin resaltados, todo el texto
+    escapado: `&`, `<`, `>`, `"` y `'`) y `text/plain` (una línea por fila,
+    celdas con tabuladores; la raya, una línea vacía). Si no hay
+    `ClipboardItem` o falla, `writeText` con el texto.
+  (`apps/web/src/lib/answer.ts`, `ResponsePanel.tsx`, `styles.css`.) La
+  API pasa de `answerPieces` a `answerBlocks`. RED: `answer.test.ts`
+  reescrito con los casos nuevos, 17 fallos (`answerBlocks is not a
+  function`). GREEN: 412 tests en 30 ficheros; `pnpm build` sin errores.
+  Commit `c0a88ea`.
 
 ## Siguiente paso
 
 Reiniciar el pseudoanon del propietario (127.0.0.1:4317) para que sirva la
-versión con P11. El envío real a Claude ya está probado y funciona
+versión con P12. El envío real a Claude ya está probado y funciona
 (10/11/2026: 6 datos restaurados; el registro solo guarda marcadores).
 Pendiente de probar con medios reales: el modo red desde otro equipo de la
 oficina.
