@@ -105,6 +105,12 @@ const lineValueEnd = (text: string, folded: string, from: number): number => {
   return end;
 };
 
+/**
+ * Un identificador tras su etiqueta: letras, cifras, «/», «-» y «.», y más
+ * grupos separados por un espacio si empiezan por cifra («28 12345678 91»).
+ */
+const IDENTIFIER_RUN = /^[\p{L}\p{N}][\p{L}\p{N}/.-]*(?:[ ]\p{N}[\p{L}\p{N}/.-]*)*/u;
+
 const trimValue = (value: string): string => value.replace(/[\s.,;:]+$/u, "").replace(/^[\s:]+/u, "");
 
 export const findLabeledValues = (text: string): LabeledValue[] => {
@@ -132,8 +138,9 @@ export const findLabeledValues = (text: string): LabeledValue[] => {
       const runEnd = Math.min(nameRunEnd(text, from, true), end);
       add("person", trimValue(text.slice(from, runEnd)), label);
     } else if (spec.mode === "identifier") {
-      const value = trimValue(text.slice(from, end));
-      if (/\d/.test(value) && value.length <= 32) add(spec.kind, value, label);
+      // El primer tramo con forma de identificador: lo que siga en la línea («Grupo de cotización 7») no lo tira.
+      const value = trimValue(IDENTIFIER_RUN.exec(text.slice(from, end))?.[0] ?? "");
+      if (/\d/.test(value)) add(spec.kind, value, label);
     } else {
       const value = trimValue(text.slice(from, end));
       if (/^\p{Lu}|^\d/u.test(value) && value.length <= 120) add(spec.kind, value, label);

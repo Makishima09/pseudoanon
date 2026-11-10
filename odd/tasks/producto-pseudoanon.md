@@ -193,7 +193,7 @@ la «oficina virtual» y la imagen de la cajita.
   - [x] 1. DNI con letra equivocada y un invisible (Cf) dentro y junto a la
     palabra («DNI», invisible, «12345678», invisible, «A, pendiente.»): se tapa también la forma tal cual
     está escrita; espacios Zs restantes, tabuladores y 4 o más espacios.
-  - [ ] 2. Valores de etiqueta de identificador de más de 32 caracteres: se
+  - [x] 2. Valores de etiqueta de identificador de más de 32 caracteres: se
     toma el primer tramo con forma de identificador.
   - [ ] 3. Más formas jurídicas: S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L.,
     minúsculas y «Sociedad Limitada/Anónima/Cooperativa», «Comunidad de
@@ -611,7 +611,15 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   (`identifiers_remaining`) o tapaban de más («pendiente» dentro del
   marcador), «DNI», tabulador, «12345678», tabulador, «A» dejaba la «A» a
   la vista, «NIE X    1234567    A» salía entero y «NIF 0000     0000     T»
-  se partía en dos marcadores. GREEN: 357 tests. Commit HASH_PENDIENTE.
+  se partía en dos marcadores. GREEN: 357 tests. Commit `a595f59`.
+- 10/11/2026, P10-2 (crítico): tras una etiqueta de identificador (NAF,
+  NUSS, afiliación, historia clínica, DNI/NIF) se toma el primer tramo con
+  forma de identificador (letras, cifras, «/», «-», «.» y grupos de cifras
+  separados por un espacio), en lugar de tirar todo el valor si la línea
+  pasaba de 32 caracteres (`packages/guard/src/labels.ts`). RED: el test
+  «P10-2» de `labels.test.ts` («NAF: 28/12345678/90 Grupo de cotización 7»
+  y «Nº historia clínica: HC-2026-123456 Servicio de Cardiología» no daban
+  nada). GREEN: 358 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

@@ -75,3 +75,14 @@ describe("findLabeledValues: direcciones, identificadores y empresas", () => {
     ]);
   });
 });
+
+describe("findLabeledValues: identificadores con texto detrás (P10-2)", () => {
+  it("se toma el primer tramo con forma de identificador, aunque la línea siga", () => {
+    expect(values("NAF: 28/12345678/90 Grupo de cotización 7")).toEqual([["other", "28/12345678/90", "NAF:"]]);
+    expect(values("Nº historia clínica: HC-2026-123456 Servicio de Cardiología")).toEqual([
+      ["other", "HC-2026-123456", "Nº historia clínica:"],
+    ]);
+    expect(values("NUSS 28 12345678 91 (régimen general, desde el 1 de marzo de 2020)")).toEqual([["other", "28 12345678 91", "NUSS"]]);
+    expect(values("DNI/NIF: 12345678A, expedido en Sevilla el 3 de mayo")).toEqual([["tax_id", "12345678A", "DNI/NIF:"]]);
+  });
+});
