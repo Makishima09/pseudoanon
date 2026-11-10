@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6 a P10 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 a P11 y el juicio final cerrados y subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -214,6 +214,13 @@ la «oficina virtual» y la imagen de la cajita.
     `org-names.ts` lineal.
   - [x] 10. Todos los casos en la evaluación de fugas y línea «Juicio final»
     en Progreso.
+
+- [x] P11. Dos arreglos de la primera prueba real:
+  - [x] A. La respuesta llega en Markdown: negrita, títulos y viñetas con
+    elementos de React (también la negrita alrededor de un dato restaurado);
+    «Copiar respuesta» sin símbolos.
+  - [x] B. La instrucción y sus sugerencias, en la parte 1 (las dos vistas),
+    encima de «Ver lo que sale»; la pista de envío pide escribirla arriba.
 
 ## Criterios de aceptación
 
@@ -740,10 +747,33 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   ocupar memoria y procesador mientras se leen, porque el plazo de 20 s
   solo se mira entre operaciones. Lo acotan el tamaño (10 MB), dos
   extracciones a la vez y el recuento de objetos (`apps/server/src/extract.ts`).
+- 10/11/2026, primera prueba real: un envío a Claude con la clave de verdad
+  funcionó de principio a fin (6 datos restaurados; en el registro, solo
+  marcadores). Dejó dos arreglos, P11.
+- 10/11/2026, P11 (escritor delegado, una ruta):
+  - A: la respuesta se pinta con su formato. `**negrita**` en la misma línea,
+    aunque cruce un dato restaurado (el `<mark>` queda dentro del
+    `<strong>`); un `**` sin pareja se queda tal cual. Los títulos (`#` a
+    `######` y un espacio) van sin almohadillas y en negrita; las viñetas
+    `- ` y `* `, como `• `. Lo restaurado no se toca. Solo elementos de
+    React, sin HTML ni librería de Markdown. «Copiar respuesta» copia lo que
+    se ve, sin símbolos (`apps/web/src/lib/answer.ts`, `ResponsePanel.tsx`).
+  - B: «Qué quieres que haga la IA» y sus sugerencias pasan a la parte 1, en
+    las dos vistas, encima de «Ver lo que sale». En la revisión, cambiarla
+    sigue rehaciendo la vista previa. Si falta, la pista de envío dice
+    «Escribe arriba, en la parte 1, qué quieres que haga la IA.»
+    (`OriginalPanel.tsx`, `Workspace.tsx`, `sendHint` en
+    `apps/web/src/lib/workspace.ts`). Los pasos («Original», «Lo que sale a
+    la IA», «Respuesta») siguen valiendo y no cambian. README al día.
+  RED: `lib/answer.test.ts` sin módulo (`Cannot find module './answer.js'`)
+  y el test «sendHint (P11)» de `lib/workspace.test.ts` (`sendHint is not a
+  function`). GREEN: 404 tests en 30 ficheros; `pnpm build` sin errores.
+  Commit `da4243a`.
 
 ## Siguiente paso
 
 Reiniciar el pseudoanon del propietario (127.0.0.1:4317) para que sirva la
-versión con P10, y volver a probar con una nómina y la factura reales.
-Pendiente de probar con medios reales: un envío con una clave de Anthropic de
-verdad y el modo red desde otro equipo de la oficina.
+versión con P11. El envío real a Claude ya está probado y funciona
+(10/11/2026: 6 datos restaurados; el registro solo guarda marcadores).
+Pendiente de probar con medios reales: el modo red desde otro equipo de la
+oficina.
