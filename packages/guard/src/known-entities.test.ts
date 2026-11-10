@@ -111,3 +111,44 @@ describe("entitiesFromClients: apellidos compuestos con guion (P10-9)", () => {
     expect(session.mask("Habló con la Sra. Gómez y con Pérez.")).not.toMatch(/Gómez|Pérez/);
   });
 });
+
+describe("entitiesFromClients: nombres con signos entre las palabras (P13)", () => {
+  const sessionFor = (name: string) => createPseudonymizer({ knownEntities: entitiesFromClients([{ name }]) }).createSession();
+
+  it.each([
+    ["Talleres Ribera | Norte S.L.", "Talleres Ribera | Norte"],
+    ["Hermanos Ruiz & Asociados S.L.", "Hermanos Ruiz & Asociados"],
+    ["Pérez (Asesores) S.L.", "Pérez (Asesores)"],
+    ["O'Neill Consulting S.L.", "O'Neill Consulting"],
+    ["O´Neill Consulting S.L.", "O´Neill Consulting"],
+    ["D'Angelo S.L.", "D'Angelo"],
+    ["Taller A+B S.L.", "Taller A+B"],
+    ["Gestoría Sur/Norte S.L.", "Gestoría Sur/Norte"],
+    ["Construcciones Ribera, S.A.", "Construcciones Ribera"],
+    ["Ficticia Hnos. Gil-Prado S.L.", "Ficticia Hnos. Gil-Prado"],
+    ["Construcciones García – López S.L.", "Construcciones García – López"],
+  ])("la empresa «%s» del registro se tapa entera, también sin la forma jurídica, y vuelve exacta", (name, withoutForm) => {
+    for (const written of [name, withoutForm]) {
+      const session = sessionFor(name);
+      const text = `Empresa: ${written}\nOtra línea.`;
+      const masked = session.mask(text);
+      expect(masked, written).toBe("Empresa: {{ORG_1}}\nOtra línea.");
+      expect(session.unmask(masked).text).toBe(text);
+    }
+  });
+
+  it.each([
+    ["Ana O´Neill Ruiz", ["Firma Ana O´Neill Ruiz.", "Hola, Ana O´Neill:", "Sr. O´Neill Ruiz:", "O´Neill Ruiz, Ana"]],
+    ["Rosalía Pérez–Gómez Ficticia", ["Firma Rosalía Pérez–Gómez Ficticia.", "Sra. Pérez–Gómez Ficticia:", "Pérez–Gómez Ficticia, Rosalía"]],
+  ] as const)("la persona «%s» del registro se tapa con un solo marcador en cada forma, y vuelve exacta", (name, texts) => {
+    for (const text of texts) {
+      const session = sessionFor(name);
+      const masked = session.mask(text);
+      expect(findPlaceholderCount(masked), text).toBe(1);
+      expect(masked, text).not.toMatch(/Ana|Neill|Ruiz|Rosalía|Pérez|Gómez|Ficticia|´|–/);
+      expect(session.unmask(masked).text).toBe(text);
+    }
+  });
+});
+
+const findPlaceholderCount = (text: string): number => text.match(/\{\{[A-Z_]+_\d+\}\}/g)?.length ?? 0;

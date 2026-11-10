@@ -533,6 +533,22 @@ describe("P10-7: el texto fijo del sistema no se compara con el registro ni con 
   });
 });
 
+describe("P13: clientes del registro con signos entre las palabras", () => {
+  it("se tapan en lo que sale, sin etiqueta delante, y la respuesta los devuelve tal cual", async () => {
+    for (const name of ["Talleres Ribera | Norte S.L.", "Construcciones García – López S.L.", "O´Neill Consulting S.L."]) {
+      const { guard, sent } = guardWith({
+        knownEntities: () => entitiesFromClients([{ name }]),
+        detector: { detect: async () => [] },
+      });
+      const text = `Factura pendiente de ${name} desde marzo.`;
+      const result = await guard.send({ ...SEND, text }, KEY);
+      const prompt = String(sent.at(-1)?.params.messages[0]?.content);
+      expect(prompt, name).not.toMatch(/Ribera|Norte|García|López|Neill|Consulting/);
+      expect(result.answer, name).toContain(text);
+    }
+  });
+});
+
 describe("P10-9: una «d.» suelta no bloquea el envío", () => {
   it("«apartado d. El plazo…» se envía sin falsas alarmas", async () => {
     const { guard } = guardWith({ detector: { detect: async () => [] } });

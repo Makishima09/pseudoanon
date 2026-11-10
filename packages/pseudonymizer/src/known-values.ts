@@ -1,4 +1,4 @@
-import type { KnownEntityKind } from "./errors.js";
+import { PseudonymizationError, type KnownEntityKind } from "./errors.js";
 import { normalizeEmail, normalizePhone } from "./rules.js";
 import { INVISIBLE, type MappedText } from "./mapped-text.js";
 
@@ -55,9 +55,14 @@ const TOKEN = /[\p{L}\p{N}\p{M}]+/gu;
  * paréntesis: «Talleres "Ficticio" Ejemplo» y «Talleres (Ficticio) Ejemplo» son
  * la misma empresa, y si cortaran el valor saldría entero hacia el modelo.
  * Las llaves no: son las de los marcadores. Los caracteres invisibles (de
- * formato, como el espacio de ancho cero) tampoco cortan el valor.
+ * formato, como el espacio de ancho cero) tampoco cortan el valor. Además,
+ * cada lista une también por los signos que llevan sus propios valores
+ * (`createKnownValueMatcher`).
  */
-const GAP = /^[\s.,\-'’&/·@_+"“”«»‹›()[\]\p{Cf}]{1,6}$/u;
+const GAP_CHARS = String.raw`[\s.,\-'’&/·@_+"“”«»‹›()[\]\p{Cf}]`;
+const MAX_GAP = 6;
+const GAP = new RegExp(String.raw`^${GAP_CHARS}{1,${MAX_GAP}}$`, "u");
+const GAP_CHAR = new RegExp(GAP_CHARS, "u");
 /**
  * Las marcas de cita al empezar renglón («> », «> > »): una respuesta citada
  * parte en renglones lo que se escribió seguido, y el nombre partido saldría
@@ -292,6 +297,9 @@ const INVISIBLES = /\p{Cf}/gu;
  */
 const LITERAL_KINDS: ReadonlySet<KnownEntityKind> = new Set<KnownEntityKind>(["organization", "person", "address", "other", "tax_id"]);
 
+/** Los tipos que se buscan por palabras, en el árbol. */
+const PHRASE_KINDS: ReadonlySet<KnownEntityKind> = new Set<KnownEntityKind>(["organization", "person", "address", "other"]);
+
 /** `form` va ya sin marcas (`unmark`), como el texto en el que se busca. */
 type Literal = { form: string; key: string; kind: KnownEntityKind; wordStart: boolean; wordEnd: boolean };
 
@@ -315,6 +323,41 @@ export function createKnownValueMatcher(
   const codes = new Map<string, { key: string; kind: KnownEntityKind }>();
   const identifiers = new Map<string, { key: string; kind: KnownEntityKind }>();
   const literals: Literal[] = [];
+
+  /*
+   * Los signos que un valor lleva entre sus palabras («Talleres Ribera | Norte
+   * S.L.», «O´Neill», «García – López») también unen, aunque no estén en
+   * `GAP`, y el tramo entre dos palabras puede ser tan largo como el del valor.
+   * Si no, ese valor no se encontraría nunca, ni escrito igual que en la
+   * lista, y saldría entero. Valen para toda la lista: con ellos se tapa de
+   * más, nunca de menos. Las formas `literal` no los necesitan: ya se buscan
+   * tal como se escriben.
+   */
+  const ownGapChars = new Set<string>();
+  let maxGap = MAX_GAP;
+  const learnGaps = (form: string, index: number) => {
+    const tokens = tokenize(form);
+    for (let k = 1; k < tokens.length; k++) {
+      const between = form.slice(tokens[k - 1]!.end, tokens[k]!.start).replace(QUOTE_MARKS, "\n");
+      if (GAP.test(between)) continue;
+      // El «\0» es lo que tapa los marcadores ya puestos: unir por él metería un marcador dentro de otro valor.
+      if (between.includes(BREAK))
+        throw new PseudonymizationError(
+          "invalid_options",
+          `Invalid pseudonymizer options: entity ${index} has a character that cannot be matched.`,
+        );
+      maxGap = Math.max(maxGap, between.length);
+      for (const char of between) if (!GAP_CHAR.test(char)) ownGapChars.add(char);
+    }
+  };
+  const isJoin = (between: string): boolean => {
+    if (isGap(between)) return true;
+    if (ownGapChars.size === 0 && maxGap === MAX_GAP) return false;
+    const gap = between.replace(QUOTE_MARKS, "\n");
+    if (gap === "" || gap.length > maxGap) return false;
+    for (const char of gap) if (!GAP_CHAR.test(char) && !ownGapChars.has(char)) return false;
+    return true;
+  };
 
   const longEnough = (value: string) => compactCode(value).length >= minLength;
 
@@ -357,6 +400,9 @@ export function createKnownValueMatcher(
     const category = CATEGORY_BY_KIND[entity.kind];
     const forms = visibleToo([entity.value, ...(entity.aliases ?? [])]).filter(longEnough);
     const capitalizedOnly = entity.capitalizedOnly === true;
+    if (entity.literal !== true && PHRASE_KINDS.has(entity.kind)) {
+      for (const form of [...forms, ...visibleToo(entity.capitalizedAliases ?? []).filter(longEnough)]) learnGaps(form, index);
+    }
     switch (entity.kind) {
       case "tax_id": {
         const key = valueKey(category, canonicalTaxId(entity.value));
@@ -390,8 +436,13 @@ export function createKnownValueMatcher(
       }
       case "organization": {
         const key = `${category}#${keyPrefix}${index}`;
-        // Se guarda sin la forma jurídica; al encontrarlo se añade la que lleve detrás.
-        for (const form of forms) addPhrase(stripLegalForm(tokensOf(form)), key, entity.kind, capitalizedOnly);
+        // Se guarda sin la forma jurídica; al encontrarlo se añade la que lleve detrás. Si sin
+        // ella queda demasiado corto («J&J S.L.»), con ella: escrito como en la lista se encuentra.
+        for (const form of forms) {
+          const tokens = tokensOf(form);
+          const name = stripLegalForm(tokens);
+          addPhrase(name.join("").length >= minLength ? name : tokens, key, entity.kind, capitalizedOnly);
+        }
         break;
       }
       case "person": {
@@ -455,7 +506,7 @@ export function createKnownValueMatcher(
   function findPhrases(text: string, matches: KnownMatch[]): void {
     if (trie.children.size === 0) return;
     const tokens = tokenize(text, new Map());
-    const joined = (a: Token, b: Token) => isGap(text.slice(a.end, b.start));
+    const joined = (a: Token, b: Token) => isJoin(text.slice(a.end, b.start));
     // Dentro de una dirección de correo las palabras van en minúscula
     // («rosalia.inventada@…»), y una cortada (sin dominio completo) no la
     // encuentra la regla de correos: ahí también cuentan.

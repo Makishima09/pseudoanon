@@ -341,7 +341,7 @@ describe("alias que solo cuentan con mayúscula", () => {
 });
 
 describe("valores que también se buscan tal como se escriben", () => {
-  // Una raya, un carácter invisible o muchos espacios cortan la búsqueda por palabras.
+  // Una raya, un «;» o muchos espacios cortaban la búsqueda por palabras; desde P13, los del propio valor ya no.
   const VALUES = [
     "Calle Inventada 3, 2º–B",
     "Calle Mayor Ficticia 5 – 28999 Villaficticia",
@@ -351,11 +351,10 @@ describe("valores que también se buscan tal como se escriben", () => {
     "Rosalía        Inventada",
   ];
 
-  it("sin `literal` no se encuentran (salvo los invisibles, que ya no cortan); con `literal`, sí, y vuelven exactos", () => {
+  it("sin `literal` también se encuentran, por palabras (P13); con `literal`, igual, y vuelven exactos", () => {
     for (const value of VALUES) {
       const text = `Dato: ${value}. Otra vez: ${value}.`;
-      const byWords = /\p{Cf}/u.test(value) ? "Dato: {{ADDRESS_1}}. Otra vez: {{ADDRESS_1}}." : text;
-      expect(session([{ kind: "address", value }]).mask(text), value).toBe(byWords);
+      expect(session([{ kind: "address", value }]).mask(text), value).toBe("Dato: {{ADDRESS_1}}. Otra vez: {{ADDRESS_1}}.");
       const s = session([{ kind: "address", value, literal: true }]);
       const masked = s.mask(text);
       expect(masked, value).toBe("Dato: {{ADDRESS_1}}. Otra vez: {{ADDRESS_1}}.");
@@ -724,6 +723,93 @@ describe("valores de una sola sesión", () => {
     expect(e).toBeInstanceOf(PseudonymizationError);
     expect(e.code).toBe("invalid_options");
     expect(e.message).not.toContain("Óscar");
+  });
+});
+
+describe("P13: cualquier separador del propio valor entre sus palabras", () => {
+  // Razones sociales ficticias, tal como pueden venir del registro, y la misma sin la forma jurídica.
+  const ORGS: readonly (readonly [value: string, withoutForm: string])[] = [
+    ["Talleres Ribera | Norte S.L.", "Talleres Ribera | Norte"],
+    ["Hermanos Ruiz & Asociados S.L.", "Hermanos Ruiz & Asociados"],
+    ["Pérez (Asesores) S.L.", "Pérez (Asesores)"],
+    ["O'Neill Consulting S.L.", "O'Neill Consulting"],
+    ["O´Neill Consulting S.L.", "O´Neill Consulting"],
+    ["D'Angelo S.L.", "D'Angelo"],
+    ["Taller A+B S.L.", "Taller A+B"],
+    ["Gestoría Sur/Norte S.L.", "Gestoría Sur/Norte"],
+    ["Construcciones Ribera, S.A.", "Construcciones Ribera"],
+    ["Ficticia Hnos. Gil-Prado S.L.", "Ficticia Hnos. Gil-Prado"],
+    ["Construcciones García – López S.L.", "Construcciones García – López"],
+    ["Reformas Sur: Obras y Más S.L.", "Reformas Sur: Obras y Más"],
+    ["Asesores Ribera; Norte S.L.", "Asesores Ribera; Norte"],
+    ["Ficticia #2 Norte S.L.", "Ficticia #2 Norte"],
+  ];
+
+  it.each(ORGS)("«%s» se tapa escrito igual, sin la forma jurídica y en mayúsculas, y vuelve exacto", (value, withoutForm) => {
+    for (const written of [value, withoutForm, value.toUpperCase()]) {
+      // Una sesión por forma: cada forma escrita lleva su propio marcador.
+      const s = session([{ kind: "organization", value }]);
+      const text = `Empresa: ${written}\nOtra línea.`;
+      const masked = s.mask(text);
+      expect(masked, written).toBe("Empresa: {{ORG_1}}\nOtra línea.");
+      expect(s.unmask(masked).text).toBe(text);
+    }
+  });
+
+  it("ningún separador escrito en el registro deja el valor sin tapar", () => {
+    const SEPARATORS = [
+      ..."!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
+      ..."¡¿´‘’‚„–—‐‑−…•·§°€®™→",
+      "  |  ",
+      " -- | -- ",
+      "        ",
+      "\t",
+    ];
+    for (const separator of SEPARATORS) {
+      const value = `Talleres Ribera${separator}Norte S.L.`;
+      const s = session([{ kind: "organization", value }]);
+      const text = `Empresa: ${value}\nOtra línea.`;
+      const masked = s.mask(text);
+      expect(masked, JSON.stringify(separator)).toBe("Empresa: {{ORG_1}}\nOtra línea.");
+      expect(s.unmask(masked).text).toBe(text);
+    }
+  });
+
+  it("también las personas, con sus formas en parte", () => {
+    const s = () => session([{ kind: "person", value: "Ana O´Neill Ruiz" }]);
+    for (const [text, expected] of [
+      ["Firma Ana O´Neill Ruiz.", "Firma {{PERSON_1}}."],
+      ["Hola, Ana O´Neill:", "Hola, {{PERSON_1}}:"],
+      ["Firma ANA O´NEILL RUIZ.", "Firma {{PERSON_1}}."],
+    ] as const) {
+      const one = s();
+      const masked = one.mask(text);
+      expect(masked, text).toBe(expected);
+      expect(one.unmask(masked).text).toBe(text);
+    }
+    const reversed = session([{ kind: "person", value: "PÉREZ–GÓMEZ FICTICIA, ROSALÍA" }]);
+    const masked = reversed.mask("Firma Rosalía Pérez–Gómez Ficticia; el Sr. Pérez–Gómez Ficticia paga.");
+    expect(masked).toBe("Firma {{PERSON_1}}; el Sr. {{PERSON_2}} paga.");
+    expect(reversed.unmask(masked).text).toBe("Firma Rosalía Pérez–Gómez Ficticia; el Sr. Pérez–Gómez Ficticia paga.");
+  });
+
+  it("una empresa de nombre corto se tapa escrita como en el registro, con su forma jurídica", () => {
+    for (const value of ["J&J S.L.", "MB S.L."]) {
+      const s = session([{ kind: "organization", value }]);
+      const text = `Empresa: ${value}\nOtra línea.`;
+      const masked = s.mask(text);
+      expect(masked, value).not.toContain(value.slice(0, 2));
+      expect(s.unmask(masked).text).toBe(text);
+    }
+    // Sin la forma jurídica, demasiado corto: «MB» sola no se busca.
+    expect(session([{ kind: "organization", value: "MB S.L." }]).mask("Envío MB por correo.")).toBe("Envío MB por correo.");
+  });
+
+  it("un valor con un carácter que no se puede buscar es una opción inválida, sin el valor en el mensaje", () => {
+    const e = thrown(() => createPseudonymizer({ knownEntities: [{ kind: "organization", value: "Talleres Ribera\u0000Norte S.L." }] }));
+    expect(e).toBeInstanceOf(PseudonymizationError);
+    expect((e as PseudonymizationError).code).toBe("invalid_options");
+    expect((e as Error).message).not.toContain("Ribera");
   });
 });
 
