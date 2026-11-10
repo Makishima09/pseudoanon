@@ -25,7 +25,7 @@ const MAX_ZIP_ENTRIES = 2000;
 
 export type DocumentKind = "txt" | "pdf" | "docx";
 
-export type ExtractErrorCode = "too_large" | "too_long" | "unsupported_type" | "unreadable" | "no_text";
+export type ExtractErrorCode = "too_large" | "too_long" | "too_slow" | "unsupported_type" | "unreadable" | "no_text";
 
 export class ExtractError extends Error {
   constructor(readonly code: ExtractErrorCode) {
@@ -36,6 +36,9 @@ export class ExtractError extends Error {
 
 export interface ExtractOptions {
   maxPdfPages?: number;
+  maxPdfObjects?: number;
+  /** Plazo para leer un PDF, en milisegundos. */
+  timeoutMs?: number;
 }
 
 const kindOf = (fileName: string): DocumentKind | undefined => {
@@ -59,31 +62,78 @@ const assertLength = (text: string): void => {
   if (text.length > MAX_TEXT_CHARS) throw new ExtractError("too_long");
 };
 
-const fromPdf = async (bytes: Buffer, maxPages: number): Promise<string> => {
+/** Cuántos objetos puede tener un PDF: se cuentan en los bytes, antes de abrirlo. */
+export const MAX_PDF_OBJECTS = 20_000;
+/** Cuánto puede tardar en leerse un PDF. */
+export const PDF_TIMEOUT_MS = 20_000;
+
+const PDF_OBJECT = /\d+[ \t\r\n]+\d+[ \t\r\n]+obj\b/g;
+
+/**
+ * Un PDF, acotado: antes de abrirlo se cuentan sus objetos y sus páginas; se
+ * lee página a página, parando en cuanto el texto de una página o el total
+ * pasan del límite, y con un plazo que se mira entre una operación y otra.
+ *
+ * Límite que queda: PDF.js descomprime cada flujo entero y no deja acotarlo;
+ * una sola página o un flujo de objetos («ObjStm») muy comprimidos pueden
+ * ocupar memoria y procesador mientras se leen, porque el plazo solo se mira
+ * entre operaciones. El tamaño del fichero (10 MB), las extracciones a la vez
+ * (dos) y los objetos contados lo acotan, pero no del todo.
+ */
+const fromPdf = async (bytes: Buffer, options: ExtractOptions): Promise<string> => {
   if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") throw new ExtractError("unreadable");
+  const maxPages = options.maxPdfPages ?? MAX_PDF_PAGES;
+  const maxObjects = options.maxPdfObjects ?? MAX_PDF_OBJECTS;
+  const deadline = Date.now() + (options.timeoutMs ?? PDF_TIMEOUT_MS);
+  let objects = 0;
+  for (const _ of bytes.toString("latin1").matchAll(PDF_OBJECT)) {
+    if (++objects > maxObjects) throw new ExtractError("too_large");
+  }
+  const inTime = () => {
+    if (Date.now() >= deadline) throw new ExtractError("too_slow");
+  };
+  /** Una operación de PDF.js con el plazo que queda: si no acaba a tiempo, se deja de esperar. */
+  const timed = async <T>(work: Promise<T>): Promise<T> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ExtractError("too_slow")), Math.max(0, deadline - Date.now()));
+    });
+    try {
+      return await Promise.race([work, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+  const loading = getDocumentProxy(new Uint8Array(bytes));
   try {
-    pdf = await getDocumentProxy(new Uint8Array(bytes));
-  } catch {
+    pdf = await timed(loading);
+  } catch (error) {
+    // Si se dejó de esperar, se cierra en cuanto acabe de abrirse.
+    void loading.then((late) => late.loadingTask.destroy()).catch(() => undefined);
+    if (error instanceof ExtractError) throw error;
     throw new ExtractError("unreadable");
   }
   try {
+    inTime();
     if (pdf.numPages > maxPages) throw new ExtractError("too_large");
-    // Página a página, y se para en cuanto el texto pasa del límite.
+    // Página a página, y se para en cuanto el texto de la página o el total pasan del límite.
     const pages: string[] = [];
     let length = 0;
     for (let n = 1; n <= pdf.numPages; n++) {
-      const page = await pdf.getPage(n);
-      const content = await page.getTextContent();
+      const page = await timed(pdf.getPage(n));
+      const content = await timed(page.getTextContent());
       let text = "";
       for (const item of content.items) {
         if (!("str" in item)) continue;
         text += item.str + (item.hasEOL ? "\n" : "");
+        if (length + text.length > MAX_TEXT_CHARS) throw new ExtractError("too_long");
       }
       page.cleanup();
       pages.push(text.replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n"));
       length += text.length;
-      if (length > MAX_TEXT_CHARS) throw new ExtractError("too_long");
+      inTime();
     }
     return pages.join("\n").replace(/\n{3,}/g, "\n\n");
   } catch (error) {
@@ -145,7 +195,7 @@ export const extractText = async (
   const kind = kindOf(fileName);
   if (kind === undefined) throw new ExtractError("unsupported_type");
   const raw =
-    kind === "txt" ? decodeText(bytes) : kind === "pdf" ? await fromPdf(bytes, options.maxPdfPages ?? MAX_PDF_PAGES) : await fromDocx(bytes);
+    kind === "txt" ? decodeText(bytes) : kind === "pdf" ? await fromPdf(bytes, options) : await fromDocx(bytes);
   const text = normalise(raw);
   assertLength(text);
   if (text.trim() === "" && kind !== "txt") throw new ExtractError("no_text");

@@ -142,8 +142,9 @@ const publicSettings = (s: Settings, local: boolean) => ({
 const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode", "generateAccessCode"]);
 
 const EXTRACT_MESSAGES: Readonly<Record<ExtractError["code"], [number, string]>> = {
-  too_large: [413, "El documento es demasiado grande (máximo 10 MB, y no más de 30 MB descomprimido ni 1.000 páginas)."],
+  too_large: [413, "El documento es demasiado grande (máximo 10 MB, y no más de 30 MB descomprimido, 1.000 páginas ni 20.000 objetos en un PDF)."],
   too_long: [413, "El documento tiene más de 200.000 caracteres de texto. Divídelo en partes y envíalas por separado."],
+  too_slow: [422, "El documento tarda demasiado en leerse. Copia y pega el texto, o divídelo en partes."],
   unsupported_type: [415, "Solo se pueden subir documentos .txt, .pdf o .docx."],
   unreadable: [422, "No se ha podido leer el documento. ¿Está dañado o protegido con contraseña?"],
   no_text: [422, "El documento no tiene texto que se pueda leer (¿es un escaneo?). Copia y pega el texto."],

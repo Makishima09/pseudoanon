@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { extractText, ExtractError, MAX_TEXT_CHARS, MAX_UNPACKED_BYTES, MAX_UPLOAD_BYTES } from "./extract.js";
+import { extractText, ExtractError, MAX_PDF_OBJECTS, MAX_TEXT_CHARS, MAX_UNPACKED_BYTES, MAX_UPLOAD_BYTES, PDF_TIMEOUT_MS } from "./extract.js";
 
 /** Un PDF mínimo, una línea de texto por página, escrito a mano con sus posiciones. */
 const tinyPdf = (...lines: string[]): Buffer => {
@@ -132,5 +132,17 @@ describe("extractText: texto normal en las dos partes", () => {
     const raw = "Invoice number RYTFORKV\u20110008, Oct 4\u2013Nov 4, 2026. Tel +1\u2009415\u202F555\u00A00199";
     const { text } = await extractText("factura.txt", Buffer.from(raw, "utf8"));
     expect(text).toBe("Invoice number RYTFORKV-0008, Oct 4-Nov 4, 2026. Tel +1 415 555 0199");
+  });
+});
+
+describe("extractText: el PDF, acotado antes de leerlo entero (P10-8b)", () => {
+  it("con demasiados objetos se rechaza sin abrirlo", async () => {
+    expect((await failure(extractText("objetos.pdf", tinyPdf("Uno", "Dos", "Tres"), { maxPdfObjects: 5 }))).code).toBe("too_large");
+    expect(MAX_PDF_OBJECTS).toBeGreaterThanOrEqual(5000);
+  });
+
+  it("si se pasa del tiempo, se para con su propio código", async () => {
+    expect((await failure(extractText("lento.pdf", tinyPdf("Uno", "Dos", "Tres"), { timeoutMs: 0 }))).code).toBe("too_slow");
+    expect(PDF_TIMEOUT_MS).toBeLessThanOrEqual(60_000);
   });
 });
