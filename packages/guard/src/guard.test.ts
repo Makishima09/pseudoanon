@@ -486,3 +486,30 @@ describe("P10-1: DNI con la letra equivocada, invisibles y espacios raros", () =
     }
   });
 });
+
+describe("P10-5: CIF, NIF K/L/M y NUSS con el control equivocado", () => {
+  it("se tapan como la forma de DNI, no se pueden desmarcar y vuelven exactos", async () => {
+    // B12345674 es un CIF válido: aquí, el control equivocado. K1234567L y el NUSS, igual.
+    for (const [text, category] of [
+      ["La sociedad B12345679 firma.", "TAX_ID"],
+      ["Sociedad con CIF B-1234567-9.", "TAX_ID"],
+      ["Extranjero con NIF K1234567A.", "TAX_ID"],
+      ["Trabajador afiliado 28 12345678 91 desde marzo.", "OTHER"],
+      ["Afiliación 28/12345678/91.", "OTHER"],
+      ["Afiliación 281234567891.", "OTHER"],
+    ] as const) {
+      const { guard } = guardWith({ detector: { detect: async () => [] } });
+      const preview = await guard.preview({ text });
+      expect(preview.masked, text).not.toMatch(/\d{4}/);
+      const mark = preview.marks.find((m) => /\d{4}/.test(m.value));
+      expect(mark, text).toMatchObject({ category, method: "rule", removable: false });
+      expect((await guard.send({ ...SEND, text }, KEY)).answer, text).toContain(text);
+    }
+  });
+
+  it("nunca un importe ni una fecha", async () => {
+    const { guard } = guardWith({ detector: { detect: async () => [] } });
+    const plain = "Importe: 12.345.678,91 € y 281234567891,50 €. Fecha: 28/12/2024. Pedido 1234567.";
+    expect((await guard.preview({ text: plain })).masked).toBe(plain);
+  });
+});

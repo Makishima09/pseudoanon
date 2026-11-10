@@ -200,7 +200,7 @@ la «oficina virtual» y la imagen de la cajita.
     Bienes».
   - [x] 4. Teléfonos: prefijo entre paréntesis, separador tras «00» y «00…»
     sin agrupar tras una palabra de teléfono.
-  - [ ] 5. CIF, NIF K/L/M y NUSS con el control equivocado, también tapados
+  - [x] 5. CIF, NIF K/L/M y NUSS con el control equivocado, también tapados
     (nunca importes).
   - [x] 6. Valores de etiqueta en minúscula y en la línea siguiente a una
     etiqueta sola.
@@ -646,7 +646,16 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   («Tel. 00442079460958»; `PHONE_CONTEXT` admite ahora también «Tel:»,
   «Phone» y «Mobile») (`packages/pseudonymizer/src/rules.ts`). RED: los
   tests «P10-4» de `rules.test.ts` (ninguna de esas formas se encontraba).
-  GREEN: 368 tests. Commit HASH_PENDIENTE.
+  GREEN: 369 tests. Commit `bdd87b6`.
+- 10/11/2026, P10-5: como el DNI con la letra equivocada, se tapan también
+  el CIF y el NIF K/L/M con el control equivocado (con guion, punto o
+  espacios entre los trozos) y el NUSS (2, 8 y 2 cifras, juntas o con
+  espacios, «/», «-» o «.»), escritos tal cual y compactos, sin poder
+  desmarcarse; nunca un importe (ni pegado a una coma o punto decimal ni
+  seguido de «€» o «euros») (`packages/guard/src/guard.ts`). RED: el test
+  «P10-5» de `guard.test.ts` («La sociedad B12345679», «afiliado 28
+  12345678 91» y los demás salían sin tapar). GREEN: 371 tests. Commit
+  HASH_PENDIENTE.
 
 ## Siguiente paso
 

@@ -341,17 +341,54 @@ const TAX_ID_SHAPE = new RegExp(
     `(?:${CF}(?:[-.]${CF})?[A-Za-z]|${SHAPE_SPACES}[A-Z])(?![\\p{L}\\p{N}])`,
   "gu",
 );
-const compactId = (value: string): string => value.replace(/[\s.\-\p{Cf}]/gu, "").toUpperCase();
+const compactId = (value: string): string => value.replace(/[\s.\-/\p{Cf}]/gu, "").toUpperCase();
+
+/**
+ * Otras formas de identificador con el control equivocado (P10-5): una errata
+ * sigue identificando. CIF (letra de sociedad, siete cifras y control) y NIF
+ * de las letras K, L y M, con un guion, un punto o espacios entre los trozos;
+ * NUSS (dos, ocho y dos cifras, juntas o separadas por espacios, «/», «-» o
+ * «.»). Nunca un importe: no puede ir pegado a otra cifra, a una coma o punto
+ * decimal ni seguido de «€» o «euros».
+ */
+const SHAPE_PART = `(?:${CF}[-./]${CF}|${SHAPE_SPACES}|${CF})`;
+const CIF_SHAPE = new RegExp(
+  `(?<![\\p{L}\\p{N}])[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]${SHAPE_PART}\\d(?:${CF}\\d){6}${SHAPE_PART}[0-9A-Ja-j](?![\\p{L}\\p{N}])`,
+  "gu",
+);
+const KLM_SHAPE = new RegExp(
+  `(?<![\\p{L}\\p{N}])[KLMklm]${SHAPE_PART}\\d(?:${CF}\\d){6}${SHAPE_PART}[A-Za-z](?![\\p{L}\\p{N}])`,
+  "gu",
+);
+const NUSS_SHAPE = new RegExp(
+  `(?<![\\p{L}\\p{N}]|\\p{N}[.,])\\d(?:${CF}\\d)${SHAPE_PART}\\d(?:${CF}\\d){7}${SHAPE_PART}\\d(?:${CF}\\d)(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
+  "gu",
+);
+const MONEY_AFTER = /^\s?(?:€|eur(?:os?)?(?!\p{L}))/iu;
 
 export interface IdShape {
   /** Tal como está escrito, con sus espacios e invisibles. */
   raw: string;
   /** Sin separadores y en mayúsculas («12345678A»). */
   compact: string;
+  kind: "tax_id" | "other";
+  reason: string;
 }
 
-export const taxIdShapes = (text: string): IdShape[] =>
-  [...text.matchAll(TAX_ID_SHAPE)].map((m) => ({ raw: m[0], compact: compactId(m[0]) }));
+const SHAPES: readonly { pattern: RegExp; kind: IdShape["kind"]; reason: string }[] = [
+  { pattern: TAX_ID_SHAPE, kind: "tax_id", reason: "Forma de DNI o NIE (también con la letra equivocada)" },
+  { pattern: CIF_SHAPE, kind: "tax_id", reason: "Forma de CIF (también con el control equivocado)" },
+  { pattern: KLM_SHAPE, kind: "tax_id", reason: "Forma de NIF (K, L o M; también con la letra equivocada)" },
+  { pattern: NUSS_SHAPE, kind: "other", reason: "Forma de n.º de la Seguridad Social (también con el control equivocado)" },
+];
+
+/** Las formas de identificador del texto, aunque su control no cuadre. */
+export const idShapes = (text: string): IdShape[] =>
+  SHAPES.flatMap(({ pattern, kind, reason }) =>
+    [...text.matchAll(pattern)]
+      .filter((m) => !MONEY_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 8)))
+      .map((m) => ({ raw: m[0], compact: compactId(m[0]), kind, reason })),
+  );
 
 /**
  * Las entidades de las formas encontradas: la compacta como código (con otros
@@ -363,12 +400,11 @@ export const taxIdShapes = (text: string): IdShape[] =>
 const shapeEntities = (shapes: readonly IdShape[]): KnownEntity[] => {
   const out: KnownEntity[] = [];
   const seen = new Set<string>();
-  for (const { raw, compact } of shapes) {
-    for (const entity of raw === compact ? [{ kind: "tax_id" as const, value: compact }] : [
-      { kind: "tax_id" as const, value: compact },
-      { kind: "tax_id" as const, value: raw, literal: true },
-    ]) {
-      const key = `${entity.value} ${"literal" in entity ? "L" : "C"}`;
+  for (const { raw, compact, kind } of shapes) {
+    const forms: KnownEntity[] = [{ kind, value: compact }];
+    if (raw !== compact) forms.push({ kind, value: raw, literal: true });
+    for (const entity of forms) {
+      const key = `${entity.kind} ${entity.value} ${entity.literal === true ? "L" : "C"}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(entity);
@@ -378,7 +414,7 @@ const shapeEntities = (shapes: readonly IdShape[]): KnownEntity[] => {
 };
 
 const FULL_PLACEHOLDER = /^\{\{[A-Z_]+_\d+\}\}$/;
-const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
+const shapeOrigin = (reason: string): Origin => ({ method: "rule", reason, removable: false });
 
 const categoryOf = (canonical: string): string => canonical.replace(/_\d+$/, "");
 
@@ -441,10 +477,11 @@ export const createGuard = (options: GuardOptions): Guard => {
   };
 
   /** Cómo se encontró una marca: identificador con control, registro o lo apuntado al preparar la petición. */
-  const originOf = (value: string, base: Pseudonymizer, origins: Origins, shapes: ReadonlySet<string>): Origin => {
+  const originOf = (value: string, base: Pseudonymizer, origins: Origins, shapes: ReadonlyMap<string, string>): Origin => {
     const identifier = findIdentifiers(value)[0];
     if (identifier !== undefined) return identifierOrigin(identifier.kind);
-    if (shapes.has(compactId(value))) return SHAPE_ORIGIN;
+    const shapeReason = shapes.get(compactId(value));
+    if (shapeReason !== undefined) return shapeOrigin(shapeReason);
     // Del registro, si el registro tapa el dato entero; si solo tapa una parte («Quimera» de otro cliente), manda lo que lo encontró entero.
     const byRegistry = base.createSession().mask(value);
     if (FULL_PLACEHOLDER.test(byRegistry)) return REGISTRY_ORIGIN;
@@ -467,9 +504,9 @@ export const createGuard = (options: GuardOptions): Guard => {
         manualEntities.map((m) => m.value),
         { method: "manual", reason: "Marcado a mano", removable: true },
       );
-      // Con forma de DNI o NIE aunque la letra no cuadre: no se pueden desmarcar.
-      const shapeFound = [...taxIdShapes(text), ...taxIdShapes(instruction)];
-      const shapes = new Set(shapeFound.map((f) => f.compact));
+      // Formas de identificador aunque su control no cuadre (DNI, NIE, CIF, NIF K/L/M y NUSS): no se pueden desmarcar.
+      const shapeFound = [...idShapes(text), ...idShapes(instruction)];
+      const shapes = new Map(shapeFound.map((f) => [f.compact, f.reason]));
       // Código postal y población: dirección, la marque o no el detector.
       const postal = [...findPostalAddresses(text), ...findPostalAddresses(instruction)]
         .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
