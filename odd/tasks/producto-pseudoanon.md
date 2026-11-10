@@ -1,6 +1,6 @@
 # Producto pseudoanon (MVP)
 
-Estado: MVP con P6, P7, P8 y P9 (cómo se ha detectado cada dato y reglas por etiquetas) subidos (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
+Estado: MVP con P6 a P9 y el juicio final subidos; P10 (lo que quedaba del juicio final) en curso (10/11/2026). Repo: `Makishima09/pseudoanon` (privado), rama
 `main` (repo nuevo).
 
 ## Objetivo
@@ -188,6 +188,32 @@ la «oficina virtual» y la imagen de la cajita.
     empresa; si no, «Persona».
   - [x] 5. Comprobación con Chrome sin ventana y una nómina ficticia;
     capturas.
+
+- [ ] P10. Lo que quedaba del juicio final; un commit por punto o grupo:
+  - [x] 1. DNI con letra equivocada y un invisible (Cf) dentro y junto a la
+    palabra («DNI», invisible, «12345678», invisible, «A, pendiente.»): se tapa también la forma tal cual
+    está escrita; espacios Zs restantes, tabuladores y 4 o más espacios.
+  - [ ] 2. Valores de etiqueta de identificador de más de 32 caracteres: se
+    toma el primer tramo con forma de identificador.
+  - [ ] 3. Más formas jurídicas: S.L.P., S.A.L., S.C.P., S.L.N.E., S.L.L.,
+    minúsculas y «Sociedad Limitada/Anónima/Cooperativa», «Comunidad de
+    Bienes».
+  - [ ] 4. Teléfonos: prefijo entre paréntesis, separador tras «00» y «00…»
+    sin agrupar tras una palabra de teléfono.
+  - [ ] 5. CIF, NIF K/L/M y NUSS con el control equivocado, también tapados
+    (nunca importes).
+  - [ ] 6. Valores de etiqueta en minúscula y en la línea siguiente a una
+    etiqueta sola.
+  - [ ] 7. Las comprobaciones finales no miran el texto fijo del sistema
+    contra el registro ni lo detectado.
+  - [ ] 8. Servidor: comprobar antes de leer el cuerpo y limitar conexiones;
+    acotar el PDF; leer el final del registro de envíos; sin pista de la
+    clave en red; 429 de intentos en curso en segundos.
+  - [ ] 9. Menores: «d.» en minúscula, nombre y apellidos en columnas del
+    CSV, apellidos con guion, marcas que se reinician con otro documento y
+    `org-names.ts` lineal.
+  - [ ] 10. Todos los casos en la evaluación de fugas y línea «Juicio final»
+    en Progreso.
 
 ## Criterios de aceptación
 
@@ -572,6 +598,20 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
     la palabra…» («DNI 12  345  678 A» fallaba al tapar y «NIE X  1234567  A»
     salía sin tapar). Commit `96bb3bf`. GREEN: 354 tests; `pnpm build` sin
     errores.
+- 10/11/2026, P10-1 (crítico): un DNI o NIE con la letra equivocada y un
+  invisible (Cf) dentro y junto a la palabra («DNI», invisible, «12345678»,
+  invisible, «A») se tapa también tal cual está escrito: la forma se registra
+  compacta (código) y escrita (`literal`, ahora admitido en los
+  identificadores), así que la comprobación final la ve y la vuelta es
+  exacta. En la forma y en los códigos conocidos cabe cualquier tramo de
+  espacios de Unicode (Zs) o tabuladores, por largo que sea, y los invisibles
+  ni cuentan ni cortan (`packages/guard/src/guard.ts`,
+  `packages/pseudonymizer/src/known-values.ts`). RED: los dos tests
+  «P10-1» de `guard.test.ts`: los casos con invisible bloqueaban el envío
+  (`identifiers_remaining`) o tapaban de más («pendiente» dentro del
+  marcador), «DNI», tabulador, «12345678», tabulador, «A» dejaba la «A» a
+  la vista, «NIE X    1234567    A» salía entero y «NIF 0000     0000     T»
+  se partía en dos marcadores. GREEN: 357 tests. Commit HASH_PENDIENTE.
 
 ## Siguiente paso
 

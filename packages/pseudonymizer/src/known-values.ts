@@ -218,11 +218,16 @@ export type KnownValueMatcher = {
 };
 
 /**
- * Lo que puede separar los trozos de un código sin cortarlo, hasta tres
- * seguidos: espacios (también duros, de cifra o finos, como en las reglas),
- * puntos, guiones o barras.
+ * Lo que puede separar los trozos de un código sin cortarlo: puntos, guiones
+ * o barras, hasta tres seguidos, y cualquier tramo de espacios de Unicode
+ * (Zs) o tabuladores, por largo que sea (una tabla copiada de un PDF deja
+ * muchos). Los invisibles de formato (Cf) no cuentan ni cortan: un código
+ * escrito con uno dentro se encuentra igual y, junto a una palabra, la
+ * separan de ella.
  */
-const SOFT_SEPARATOR = /[ \u00A0\u2007\u2009\u202F.\-/]/;
+const SPACE_SEPARATOR = /[\t\p{Zs}]/u;
+const FORMAT_CHAR = /\p{Cf}/u;
+const SOFT_SEPARATOR = /[.\-/]/;
 const MAX_SOFT_SEPARATORS = 3;
 const ALNUM = /[\p{L}\p{N}]/u;
 /** Lo que forma palabra, como en `TOKEN`. */
@@ -281,8 +286,11 @@ function unmark(text: string): MappedText {
 
 const INVISIBLES = /\p{Cf}/gu;
 
-/** Los tipos que admiten `literal`: los que se buscan por palabras. */
-const LITERAL_KINDS: ReadonlySet<KnownEntityKind> = new Set<KnownEntityKind>(["organization", "person", "address", "other"]);
+/**
+ * Los tipos que admiten `literal`: los que se buscan por palabras y los
+ * identificadores (un DNI escrito con un invisible dentro se tapa tal cual).
+ */
+const LITERAL_KINDS: ReadonlySet<KnownEntityKind> = new Set<KnownEntityKind>(["organization", "person", "address", "other", "tax_id"]);
 
 /** `form` va ya sin marcas (`unmark`), como el texto en el que se busca. */
 type Literal = { form: string; key: string; kind: KnownEntityKind; wordStart: boolean; wordEnd: boolean };
@@ -534,6 +542,8 @@ export function createKnownValueMatcher(
         offsets.push(i);
         separators = 0;
         broken = false;
+      } else if (SPACE_SEPARATOR.test(c) || FORMAT_CHAR.test(c)) {
+        // Ni cuentan ni cortan.
       } else if (SOFT_SEPARATOR.test(c) && separators < MAX_SOFT_SEPARATORS) {
         separators++;
       } else if (!broken) {

@@ -450,3 +450,39 @@ describe("cómo se ha encontrado cada dato", () => {
     }
   });
 });
+
+describe("P10-1: DNI con la letra equivocada, invisibles y espacios raros", () => {
+  // La letra buena de 12345678 es la Z: todos llevan la letra mal.
+  const ZWSP = String.fromCharCode(0x200b);
+  const cases = [
+    `DNI${ZWSP}12345678${ZWSP}A, pendiente.`,
+    `DNI${ZWSP}1234${ZWSP}5678A`,
+    `DNI 12345678${ZWSP}A${ZWSP}pendiente.`,
+    `DNI 12${String.fromCharCode(0x2002)}345${String.fromCharCode(0x2005)}678${String.fromCharCode(0x200a)}A, pendiente.`,
+    `DNI 12${String.fromCharCode(0x205f)}345${String.fromCharCode(0x3000)}678${String.fromCharCode(0x2008)}A, pendiente.`,
+    "DNI\t12345678\tA, pendiente.",
+    "NIE X    1234567    A, pendiente.",
+    "DNI 12     345     678     A, pendiente.",
+  ];
+
+  it("se tapa tal cual está escrito, la comprobación final lo ve y vuelve byte a byte", async () => {
+    for (const text of cases) {
+      const { guard, sent } = guardWith({ detector: { detect: async () => [] } });
+      const preview = await guard.preview({ text });
+      expect(preview.masked, JSON.stringify(text)).not.toMatch(/\d{3}/);
+      expect(preview.counts["TAX_ID"], JSON.stringify(text)).toBe(1);
+      const result = await guard.send({ ...SEND, text }, KEY);
+      expect(result.answer, JSON.stringify(text)).toContain(text);
+      expect(String(sent.at(-1)?.params.messages[0]?.content), JSON.stringify(text)).not.toMatch(/\d{3}/);
+    }
+  });
+
+  it("un código del registro también se encuentra con espacios raros, tabuladores o muchos espacios", async () => {
+    // 00000000T está en el registro de los tests.
+    for (const text of [`NIF 00000000${String.fromCharCode(0x2004)}T.`, "NIF 0000 0000\tT.", "NIF 0000     0000     T."]) {
+      const { guard } = guardWith({ detector: { detect: async () => [] } });
+      const preview = await guard.preview({ text });
+      expect(preview.masked, JSON.stringify(text)).toBe("NIF {{TAX_ID_1}}.");
+    }
+  });
+});

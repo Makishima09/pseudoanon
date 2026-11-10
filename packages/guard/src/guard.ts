@@ -320,14 +320,19 @@ export const composePrompt = (instruction: string, text: string): string =>
  * espacio («12345678 a Hacienda» no). Las cifras pueden ir en grupos de millar
  * con puntos o espacios («12.345.678-A», «12 345 678 A») y la X, Y o Z, seguida
  * de un guion, un punto o un espacio («X 1234567 A»). Donde cabe un espacio
- * caben de uno a tres, también duros, de cifra o finos, como en la regla del
- * DNI («12  345  678 A»). Los caracteres invisibles de formato (Cf) pueden ir
- * entre las cifras o en los separadores sin cortar la forma; junto a una
- * palabra, la separan de ella («DNI», invisible, «12345678A»). Se devuelve
- * compacto y en mayúsculas.
+ * cabe cualquier tramo de espacios de Unicode (Zs) o tabuladores, por largo
+ * que sea («12     345     678 A», «12345678», tabulador, «A»). Los
+ * caracteres invisibles de formato (Cf) pueden ir entre las cifras o en los
+ * separadores sin cortar la forma; junto a una palabra, la separan de ella
+ * («DNI», invisible, «12345678A»).
+ *
+ * Se devuelve cada forma tal como está escrita (`raw`) y compacta y en
+ * mayúsculas (`compact`): la escrita se tapa letra a letra, con sus
+ * invisibles, y la compacta encuentra las demás apariciones con otros
+ * separadores.
  */
 const CF = "\\p{Cf}*";
-const SHAPE_SPACES = `${CF}(?:[ \\u00A0\\u2007\\u2009\\u202F]${CF}){1,3}`;
+const SHAPE_SPACES = `${CF}(?:[\\t\\p{Zs}]${CF})+`;
 const SHAPE_THOUSANDS = `(?:${CF}\\.${CF}|${SHAPE_SPACES})`;
 const SHAPE_GROUPS = `(?:${SHAPE_THOUSANDS}\\d(?:${CF}\\d){2}){2}`;
 const TAX_ID_SHAPE = new RegExp(
@@ -337,7 +342,40 @@ const TAX_ID_SHAPE = new RegExp(
   "gu",
 );
 const compactId = (value: string): string => value.replace(/[\s.\-\p{Cf}]/gu, "").toUpperCase();
-export const taxIdShapes = (text: string): string[] => [...text.matchAll(TAX_ID_SHAPE)].map((m) => compactId(m[0]));
+
+export interface IdShape {
+  /** Tal como está escrito, con sus espacios e invisibles. */
+  raw: string;
+  /** Sin separadores y en mayúsculas («12345678A»). */
+  compact: string;
+}
+
+export const taxIdShapes = (text: string): IdShape[] =>
+  [...text.matchAll(TAX_ID_SHAPE)].map((m) => ({ raw: m[0], compact: compactId(m[0]) }));
+
+/**
+ * Las entidades de las formas encontradas: la compacta como código (con otros
+ * separadores también cuenta) y, si se escribió con separadores o invisibles,
+ * también la escrita tal cual (`literal`), para taparla exacta aunque un
+ * invisible la pegue a la palabra de al lado. La comprobación final busca las
+ * dos.
+ */
+const shapeEntities = (shapes: readonly IdShape[]): KnownEntity[] => {
+  const out: KnownEntity[] = [];
+  const seen = new Set<string>();
+  for (const { raw, compact } of shapes) {
+    for (const entity of raw === compact ? [{ kind: "tax_id" as const, value: compact }] : [
+      { kind: "tax_id" as const, value: compact },
+      { kind: "tax_id" as const, value: raw, literal: true },
+    ]) {
+      const key = `${entity.value} ${"literal" in entity ? "L" : "C"}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entity);
+    }
+  }
+  return out;
+};
 
 const FULL_PLACEHOLDER = /^\{\{[A-Z_]+_\d+\}\}$/;
 const SHAPE_ORIGIN: Origin = { method: "rule", reason: "Forma de DNI o NIE (también con la letra equivocada)", removable: false };
@@ -430,8 +468,8 @@ export const createGuard = (options: GuardOptions): Guard => {
         { method: "manual", reason: "Marcado a mano", removable: true },
       );
       // Con forma de DNI o NIE aunque la letra no cuadre: no se pueden desmarcar.
-      const shapeValues = [...new Set([...taxIdShapes(text), ...taxIdShapes(instruction)])];
-      const shapes = new Set(shapeValues);
+      const shapeFound = [...taxIdShapes(text), ...taxIdShapes(instruction)];
+      const shapes = new Set(shapeFound.map((f) => f.compact));
       // Código postal y población: dirección, la marque o no el detector.
       const postal = [...findPostalAddresses(text), ...findPostalAddresses(instruction)]
         .map((value): KnownEntity => ({ kind: "address", value, literal: true }))
@@ -468,7 +506,7 @@ export const createGuard = (options: GuardOptions): Guard => {
         })
         .filter(keep);
       const extra = [
-        ...shapeValues.map((value): KnownEntity => ({ kind: "tax_id", value })),
+        ...shapeEntities(shapeFound),
         ...manualEntities,
         ...detected,
         ...postal,

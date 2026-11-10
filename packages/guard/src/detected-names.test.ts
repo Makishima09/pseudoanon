@@ -206,3 +206,13 @@ describe("protectedWords", () => {
     for (const t of ["Leocadio Prado", "Jaime Prado", ""]) expect(isProtected(t), t).toBe(false);
   });
 });
+
+describe("assertDetectedRemoved: formas escritas con invisibles (P10-1)", () => {
+  it("ve un identificador escrito con un invisible dentro y pegado a la palabra", () => {
+    const zwsp = String.fromCharCode(0x200b);
+    const raw = `12345678${zwsp}A`;
+    const detected: KnownEntity[] = [{ kind: "tax_id", value: raw, literal: true }];
+    expect(() => assertDetectedRemoved([`DNI${zwsp}${raw}, pendiente.`], detected)).toThrow(PseudonymizationError);
+    expect(() => assertDetectedRemoved([`DNI${zwsp}{{TAX_ID_1}}, pendiente.`], detected)).not.toThrow();
+  });
+});
