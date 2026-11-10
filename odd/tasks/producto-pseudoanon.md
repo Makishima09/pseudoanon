@@ -541,6 +541,26 @@ Tests primero en la lógica (paquetes y servidor). Runner: vitest.
   390 px. Capturas en `scratchpad/ui-p9/`. El servidor del propietario
   (127.0.0.1:4317) no se ha tocado, pero sirve desde `apps/server/dist`, que
   se ha vuelto a compilar: necesita reiniciarse para ver P9.
+- 10/11/2026, Juicio final (Judgment Day), arreglos confirmados sobre
+  `617887d`, uno por commit:
+  - JD-1: un DNI o NIE con la letra equivocada se tapa aunque lleve puntos
+    de millar o espacios entre las cifras, un espacio tras la X/Y/Z, un punto
+    antes de la letra o un carácter invisible (`packages/guard/src/guard.ts`).
+    Los importes y las fechas siguen igual. RED: el test de `guard.test.ts`
+    «… puntos de millar, espacios o un carácter invisible» («12.345.678-A»
+    salía sin tapar). Commit `dce5b20`.
+  - JD-2: los teléfonos internacionales con «00» en lugar del «+» (salvo el
+    0034) se tapan, con las mismas cifras y separadores, y solo si van
+    agrupados (`packages/pseudonymizer/src/rules.ts`). RED: el test de
+    `rules.test.ts` «también con el prefijo 00…» («0044 20 7946 0958» no se
+    encontraba). Commit `1b77c40`.
+  - JD-3: el intento del código de acceso se reserva antes de comprobarlo
+    con scrypt y cuenta para el límite por dirección y el global mientras
+    está en curso (`apps/server/src/auth.ts`, `apps/server/src/api.ts`). RED:
+    los tests de `api.test.ts` «muchos intentos a la vez…» (30 de 30 y 60 de
+    60 intentos se comprobaban; ahora 5 y 20, el resto 429). Commit
+    `9c353b7`.
+  GREEN: 353 tests; `pnpm build` sin errores.
 
 ## Siguiente paso
 
