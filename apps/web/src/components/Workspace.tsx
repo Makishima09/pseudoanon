@@ -9,8 +9,9 @@ import { DetectionSection, Pipeline } from "./DetectionSection.js";
 import { KpiStrip, Legend, Stepper } from "./WorkspaceOverview.js";
 
 /*
- * La pantalla principal, en tres partes: el original con lo detectado, lo que
- * sale a la IA (exactamente) y la respuesta con los datos de vuelta.
+ * La pantalla principal, en tres partes: el original con lo detectado y la
+ * instrucción, lo que sale a la IA (exactamente) y la respuesta con los datos
+ * de vuelta.
  *
  * Lo que se envía es lo que enseña la segunda parte: el envío lleva el texto
  * de la vista previa y el servidor se niega si lo que saldría ya no es eso.
@@ -237,13 +238,14 @@ export const Workspace = ({ hasApiKey, goToSettings, onAuthError }: Props) => {
           registryMessage={registryMessage}
           onRemoveManual={(value) => setManual((list) => list.filter((m) => m.value !== value))}
           onRestoreIgnored={(value) => setIgnored((list) => list.filter((v) => v !== value))}
+          instruction={instruction}
+          onInstructionChange={setInstruction}
         />
         <OutgoingPanel preview={view === "review" ? preview : null} busy={previewBusy} morph={morph} />
       </div>
       {view === "review" && preview !== null && <DetectionSection marks={preview.marks} />}
       <ResponsePanel
         instruction={instruction}
-        onInstructionChange={setInstruction}
         ready={fresh}
         reviewing={view === "review"}
         hasApiKey={hasApiKey}

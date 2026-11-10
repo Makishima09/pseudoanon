@@ -1,12 +1,14 @@
 import { useState } from "react";
+import { answerPieces, answerPlainText } from "../lib/answer.js";
 import { categoryLabel, segmentByMarks } from "../lib/text.js";
+import { sendHint } from "../lib/workspace.js";
 import type { SendResult } from "../types.js";
 import { Icon } from "./Icon.js";
 import { Notice } from "./Notice.js";
 
 type Props = {
+  /** La instrucción se escribe en la parte 1; aquí solo decide si se puede enviar. */
   instruction: string;
-  onInstructionChange: (value: string) => void;
   /** Hay una vista previa al día: lo que se enviaría es lo que se ve. */
   ready: boolean;
   reviewing: boolean;
@@ -18,21 +20,16 @@ type Props = {
   onSend: () => void;
 };
 
-const SUGGESTIONS = [
-  "Resume el documento en cinco puntos.",
-  "Redacta una respuesta formal para el cliente.",
-  "Revisa el documento y señala errores o cláusulas dudosas.",
-  "Saca las fechas y los plazos importantes.",
-];
-
 export const ResponsePanel = (props: Props) => {
   const [copied, setCopied] = useState(false);
   const canSend = props.ready && props.hasApiKey && props.instruction.trim() !== "" && !props.busy;
+  // La respuesta llega en Markdown: se pinta y se copia sin sus símbolos.
+  const pieces = props.result === null ? [] : answerPieces(segmentByMarks(props.result.answer, props.result.restoredMarks));
 
   const copy = async () => {
     if (props.result === null) return;
     try {
-      await navigator.clipboard.writeText(props.result.answer);
+      await navigator.clipboard.writeText(answerPlainText(pieces));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -56,25 +53,6 @@ export const ResponsePanel = (props: Props) => {
         )}
       </header>
       <div className="panel__body">
-        <label className="field">
-          <span className="field__label">Qué quieres que haga la IA</span>
-          <textarea
-            className="field__textarea field__textarea--short"
-            value={props.instruction}
-            onChange={(e) => props.onInstructionChange(e.target.value)}
-            placeholder="Resume, redacta, revisa…"
-            rows={3}
-            maxLength={4000}
-          />
-        </label>
-        <div className="suggestions" role="group" aria-label="Instrucciones habituales">
-          {SUGGESTIONS.map((s) => (
-            <button key={s} type="button" className="chip" onClick={() => props.onInstructionChange(s)}>
-              {s}
-            </button>
-          ))}
-        </div>
-
         {!props.hasApiKey && (
           <Notice tone="info" title="Falta la clave de Anthropic">
             Puedes ver lo que sale sin ella. Para enviar, ponla en{" "}
@@ -91,11 +69,7 @@ export const ResponsePanel = (props: Props) => {
             {props.busy ? "Esperando a la IA…" : "Enviar a la IA"}
           </button>
           <span id="send-hint" className="small muted">
-            {!props.reviewing
-              ? "Primero, «Ver lo que sale»."
-              : !props.ready
-                ? "Actualizando lo que sale…"
-                : "Sale exactamente el texto de la parte 2."}
+            {sendHint({ instruction: props.instruction, reviewing: props.reviewing, ready: props.ready })}
           </span>
         </div>
 
@@ -122,15 +96,15 @@ export const ResponsePanel = (props: Props) => {
               <Notice tone="warning">La respuesta se ha cortado por larga.</Notice>
             )}
             <div className="doc doc--answer">
-              {segmentByMarks(props.result.answer, props.result.restoredMarks).map((seg, i) =>
-                seg.mark === undefined ? (
-                  <span key={i}>{seg.text}</span>
-                ) : (
-                  <mark key={i} className={`hl hl--restored cat-${seg.mark.category}`} title={`Restaurado: ${categoryLabel(seg.mark.category, 1)}`}>
-                    {seg.text}
+              {pieces.map((piece, i) => {
+                if (piece.mark === undefined) return piece.bold ? <strong key={i}>{piece.text}</strong> : <span key={i}>{piece.text}</span>;
+                const restored = (
+                  <mark key={i} className={`hl hl--restored cat-${piece.mark.category}`} title={`Restaurado: ${categoryLabel(piece.mark.category, 1)}`}>
+                    {piece.text}
                   </mark>
-                ),
-              )}
+                );
+                return piece.bold ? <strong key={i}>{restored}</strong> : restored;
+              })}
             </div>
           </div>
         )}

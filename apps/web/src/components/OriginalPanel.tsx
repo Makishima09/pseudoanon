@@ -28,6 +28,9 @@ type Props = {
   registryMessage: { tone: "success" | "error"; text: string } | null;
   onRemoveManual: (value: string) => void;
   onRestoreIgnored: (value: string) => void;
+  /** Qué tiene que hacer la IA: se escribe aquí, en las dos vistas. */
+  instruction: string;
+  onInstructionChange: (value: string) => void;
 };
 
 const KINDS: { value: ManualKind; label: string }[] = [
@@ -37,6 +40,36 @@ const KINDS: { value: ManualKind; label: string }[] = [
   { value: "other", label: "Otro dato" },
 ];
 
+const SUGGESTIONS = [
+  "Resume el documento en cinco puntos.",
+  "Redacta una respuesta formal para el cliente.",
+  "Revisa el documento y señala errores o cláusulas dudosas.",
+  "Saca las fechas y los plazos importantes.",
+];
+
+/** La instrucción para la IA, con las habituales a un clic. Va junto al documento para que se vea. */
+const InstructionField = (props: { value: string; onChange: (value: string) => void }) => (
+  <>
+    <label className="field">
+      <span className="field__label">Qué quieres que haga la IA</span>
+      <textarea
+        className="field__textarea field__textarea--short"
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        placeholder="Resume, redacta, revisa…"
+        rows={3}
+        maxLength={4000}
+      />
+    </label>
+    <div className="suggestions" role="group" aria-label="Instrucciones habituales">
+      {SUGGESTIONS.map((s) => (
+        <button key={s} type="button" className="chip" onClick={() => props.onChange(s)}>
+          {s}
+        </button>
+      ))}
+    </div>
+  </>
+);
 
 export const OriginalPanel = (props: Props) => {
   const { view, draft, preview } = props;
@@ -154,6 +187,9 @@ export const OriginalPanel = (props: Props) => {
             ) : (
               <span className="muted small">Admite .txt, .pdf y .docx. También puedes arrastrarlo aquí.</span>
             )}
+          </div>
+          <InstructionField value={props.instruction} onChange={props.onInstructionChange} />
+          <div className="row">
             <span className="spacer" />
             <button type="button" className="button button--primary" onClick={props.onSubmit} disabled={draft.trim() === "" || props.busy}>
               {props.busy ? "Buscando datos…" : "Ver lo que sale"}
@@ -259,6 +295,7 @@ export const OriginalPanel = (props: Props) => {
               )}
             </div>
           )}
+          <InstructionField value={props.instruction} onChange={props.onInstructionChange} />
           {props.error !== null && (
             <Notice tone="error" title="No se ha podido preparar la vista previa">
               {props.error}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { legendItems, marksForText, steps, workspaceKpis } from "./workspace.js";
+import { legendItems, marksForText, sendHint, steps, workspaceKpis } from "./workspace.js";
 
 const NOW = new Date(2026, 10, 9, 18, 30);
 const at = (y: number, m: number, d: number, h = 10) => new Date(y, m, d, h).toISOString();
@@ -69,5 +69,15 @@ describe("marksForText (P10-9)", () => {
 
   it("si el texto no cambia, se quedan", () => {
     expect(marksForText("Contrato de Quercus.", "Contrato de Quercus.", marks)).toBe(marks);
+  });
+});
+
+describe("sendHint (P11)", () => {
+  it("dice lo que falta para enviar, en el orden de la parte 1", () => {
+    expect(sendHint({ instruction: " ", reviewing: false, ready: false })).toBe("Escribe arriba, en la parte 1, qué quieres que haga la IA.");
+    expect(sendHint({ instruction: "", reviewing: true, ready: true })).toBe("Escribe arriba, en la parte 1, qué quieres que haga la IA.");
+    expect(sendHint({ instruction: "Resume.", reviewing: false, ready: false })).toBe("Primero, «Ver lo que sale».");
+    expect(sendHint({ instruction: "Resume.", reviewing: true, ready: false })).toBe("Actualizando lo que sale…");
+    expect(sendHint({ instruction: "Resume.", reviewing: true, ready: true })).toBe("Sale exactamente el texto de la parte 2.");
   });
 });

@@ -37,6 +37,16 @@ export const steps = (input: { reviewing: boolean; hasResult: boolean }): { labe
   }));
 };
 
+/** Lo que falta para poder enviar, en el orden en que se hace en la parte 1. */
+export const sendHint = (input: { instruction: string; reviewing: boolean; ready: boolean }): string =>
+  input.instruction.trim() === ""
+    ? "Escribe arriba, en la parte 1, qué quieres que haga la IA."
+    : !input.reviewing
+      ? "Primero, «Ver lo que sale»."
+      : !input.ready
+        ? "Actualizando lo que sale…"
+        : "Sale exactamente el texto de la parte 2.";
+
 export const legendItems = (): { category: string; label: string }[] => [
   { category: "PERSON", label: "Persona" },
   { category: "ORG", label: "Empresa" },
