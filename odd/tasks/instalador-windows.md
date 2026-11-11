@@ -77,7 +77,7 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
 - [x] I3. Instalador NSIS por usuario, en español, con icono, accesos en el
   escritorio y en el menú Inicio, desinstalador y «abrir al terminar».
   Prueba: la carpeta desempaquetada arranca y responde.
-- [ ] I4. Arranque al iniciar sesión (oculto), activado de inicio, con un
+- [x] I4. Arranque al iniciar sesión (oculto), activado de inicio, con un
   interruptor en Ajustes que solo sale en la aplicación de escritorio.
 - [ ] I5. Clave de Anthropic cifrada con DPAPI en la aplicación de escritorio.
   Si no se puede descifrar (otro equipo), se trata como sin clave y se pide de
@@ -162,7 +162,28 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   denegados, nada hacia fuera y el portapapeles con html y texto). Procesos
   parados; ni rastro en `HKCU\...\Run` ni en `%APPDATA%`. `pnpm build` en
   verde; `pnpm test` 480 tests en 37 ficheros. Commit `66e66ec`.
+- 11/11/2026, I4 (escritor delegado): `autostart.ts`. La aplicación instalada
+  se apunta en `HKCU\...\Run` como «pseudoanon» con `--oculto` la primera vez
+  (marca `arranque.json` en la carpeta de datos) y después manda lo que se
+  elija. Sin instalar o con `PSEUDOANON_NO_AUTOSTART=1`, el interruptor vive en
+  memoria y Windows no se entera. El preload expone `window.pseudoanonDesktop
+  = { getOpenAtLogin, setOpenAtLogin }` (contextBridge + `ipcRenderer.invoke`);
+  el proceso principal solo contesta a la página principal de su propio
+  origen (`isTrustedSender`) y rechaza lo que no sea true o false. Ajustes >
+  «Arranque» con «Abrir pseudoanon al iniciar sesión en Windows (en segundo
+  plano)», solo si existe el puente. El desinstalador (`build/installer.nsh`)
+  borra la entrada, salvo al actualizar. RED: `autostart`, `isTrustedSender`,
+  `preload.test.ts` y `lib/desktop` fallaban sin código. GREEN: `pnpm build` en
+  verde; `pnpm test` 496 tests en 40 ficheros. Humo del desempaquetado en 4393
+  con `PSEUDOANON_NO_AUTOSTART=1`: 200, vista previa tapada, el puente con sus
+  dos funciones, la sección y el interruptor en Ajustes, el cambio funciona,
+  un valor que no es true/false se rechaza, sin `arranque.json` y nada en el
+  registro. Prueba real una vez (4396, datos temporales, sin la variable): el
+  primer arranque dejó `pseudoanon` = `"…\win-unpacked\pseudoanon.exe"
+  --oculto` en `Run` y el interruptor salió activado; al desactivarlo en
+  Ajustes la entrada desapareció. Después: nada de pseudoanon ni de Electron
+  en `Run` ni en `StartupApproved\Run`, procesos parados. Commit `f80129e`.
 
 ## Siguiente paso
 
-I4.
+I5.
