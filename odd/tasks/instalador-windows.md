@@ -79,7 +79,7 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   Prueba: la carpeta desempaquetada arranca y responde.
 - [x] I4. Arranque al iniciar sesión (oculto), activado de inicio, con un
   interruptor en Ajustes que solo sale en la aplicación de escritorio.
-- [ ] I5. Clave de Anthropic cifrada con DPAPI en la aplicación de escritorio.
+- [x] I5. Clave de Anthropic cifrada con DPAPI en la aplicación de escritorio.
   Si no se puede descifrar (otro equipo), se trata como sin clave y se pide de
   nuevo; una clave antigua en claro se cifra al cargarla.
 - [ ] I6. (Pendiente del dueño) Actualizaciones automáticas desde un
@@ -183,7 +183,38 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   --oculto` en `Run` y el interruptor salió activado; al desactivarlo en
   Ajustes la entrada desapareció. Después: nada de pseudoanon ni de Electron
   en `Run` ni en `StartupApproved\Run`, procesos parados. Commit `f80129e`.
+- 11/11/2026, I5 (escritor delegado): `secret-codec.ts` en el servidor
+  (`plainCodec` con `node`, como siempre; `brokerCodec` en la aplicación, que
+  pide cifrar y descifrar por `process.parentPort`) y `secret-broker.ts` en el
+  proceso principal (`safeStorage`, DPAPI; responde solo «sí + valor» o «no»).
+  `settings.json` guarda `apiKeyEncrypted` y nunca la clave en claro; una
+  antigua en claro se cifra y se reescribe al cargar; si no se puede cifrar,
+  no se guarda (503 «No se ha podido cifrar la clave…»). Si no se puede
+  descifrar: sin clave, `apiKeyUnreadable` en Ajustes («La clave guardada no
+  se puede leer en este equipo… Escríbela otra vez»), el envío se bloquea con
+  `key_unreadable` y queda apuntado como bloqueado; lo cifrado se conserva
+  hasta que se escriba o se borre otra. Nada registra la clave. Hallazgo en
+  las pruebas: la llave de `safeStorage` vive en «Local State», que Chromium
+  escribe unos 10 s después de crearla, y una segunda instancia que se cerraba
+  normal reescribía ese archivo con otra llave; ahora la llave se crea al
+  arrancar y la segunda instancia sale con `app.exit(0)` (comprobado: sigue
+  enseñando la ventana de la primera y ya no toca «Local State»). RED:
+  `secret-codec`, el store, la API y `secret-broker` fallaban sin código.
+  GREEN: `pnpm build` en verde; `pnpm test` 517 tests en 42 ficheros. Humo del
+  desempaquetado en 4393 (datos temporales, `PSEUDOANON_NO_AUTOSTART=1`): 200,
+  vista previa tapada, `PUT /api/settings` con `sk-ant-ficticia-0000000000`
+  → `settings.json` con `apiKeyEncrypted` y sin la clave en claro (ningún
+  archivo de la carpeta la tiene); tras parar y volver a abrir, la clave se
+  lee (termina en 0000); con lo cifrado cambiado por otro, `apiKeyUnreadable`
+  y el envío da 400 `key_unreadable` sin salir nada; una clave antigua en
+  claro (`…1111`) se cifra al arrancar. Las comprobaciones de la ventana de I2
+  e I4 siguen igual. Registro y `%APPDATA%` limpios, procesos parados. Commit
+  `46cc775`. Instalador final: `apps/desktop/release/pseudoanon-setup-0.1.0.exe`,
+  125.647.435 bytes, SHA-256 `FF8720C3…369DB670`; no se ha ejecutado.
 
 ## Siguiente paso
 
-I5.
+Que el dueño pare la instancia de `pnpm start` (usa el mismo puerto 4317),
+instale `pseudoanon-setup-0.1.0.exe` y lo pruebe: arranque, Ajustes > Arranque,
+clave, un envío real y reiniciar sesión. Después, unir a `main`. I6 sigue
+pendiente de su decisión.
