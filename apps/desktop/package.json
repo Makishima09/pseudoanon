@@ -3,13 +3,16 @@
   "productName": "pseudoanon",
   "version": "0.1.0",
   "description": "pseudoanon en su propia ventana, con el servidor local dentro",
+  "author": "pseudoanon",
   "private": true,
   "type": "commonjs",
   "license": "UNLICENSED",
   "main": "./dist/main.js",
   "scripts": {
     "build": "tsc --build",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win --x64 --publish never",
+    "icons": "node scripts/icons.mjs"
   },
   "devDependencies": {
     "electron": "45.3.0",

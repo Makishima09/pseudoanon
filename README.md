@@ -141,6 +141,29 @@ Variables opcionales:
 `node server.mjs` sin `node_modules` ni el repositorio. Ahí
 `PSEUDOANON_DATA_DIR` es obligatoria. Es lo que lleva el instalador.
 
+### Aplicación de escritorio e instalador de Windows
+
+`pnpm dist:desktop` compila, empaqueta el servidor y deja
+`apps/desktop/release/pseudoanon-setup-<versión>.exe` (unos 120 MB, sin firmar:
+Windows avisa la primera vez). El instalador es de un clic, en español y por
+usuario: va a `%LOCALAPPDATA%\Programs\pseudoanon` sin pedir administrador, con
+accesos en el escritorio y en el menú Inicio, y se desinstala desde
+«Aplicaciones instaladas».
+
+- La aplicación abre pseudoanon en su propia ventana y deja un icono junto al
+  reloj (Abrir pseudoanon / Salir). Cerrar la ventana no la para.
+- Sus datos van en `%APPDATA%\pseudoanon` (ajustes, clientes, registro de
+  envíos y `pseudoanon.log`). Empieza vacía: no usa la carpeta `data/` del
+  repositorio. Desinstalar no borra los datos.
+- Usa el puerto 4317, como `pnpm start`: si hay uno en marcha, avisa de que
+  el puerto está ocupado. Para probarla a la vez, `PSEUDOANON_PORT` y
+  `PSEUDOANON_DATA_DIR` (con ella, toda la carpeta de la aplicación va ahí).
+- En desarrollo: `pnpm bundle:server` y `pnpm --filter @pseudoanon/desktop start`.
+- El icono sale de `apps/web/public/favicon.svg` con
+  `pnpm --filter @pseudoanon/desktop icons`.
+- `.npmrc` acorta los nombres de `node_modules/.pnpm`: NSIS no abre rutas de
+  más de 260 caracteres. Aun así, compila desde una carpeta de ruta corta.
+
 Para la cajita (un mini servidor para toda la oficina), ver
 [docs/cajita.md](docs/cajita.md).
 
@@ -166,6 +189,7 @@ Monorepo `pnpm` con TypeScript estricto y Node 22:
 | `packages/guard` | El punto único de salida: detecta, tapa, comprueba, llama a Anthropic y restaura. |
 | `apps/server` | Servidor local (`node:http`): API, extracción de documentos, datos en `data/`. |
 | `apps/web` | Interfaz (Vite + React). La sirve el propio servidor. |
+| `apps/desktop` | Aplicación de escritorio (Electron) y su instalador NSIS. El servidor corre en un proceso aparte. |
 
 **Seguridad del servidor.** Escucha en `127.0.0.1` por defecto. El modo red
 (Ajustes) escucha en la red de la oficina solo si hay código de acceso, se

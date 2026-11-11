@@ -13,7 +13,8 @@
     "typecheck": "tsc --build --dry",
     "test": "vitest run",
     "start": "pnpm build && node apps/server/dist/main.js",
-    "bundle:server": "pnpm build && pnpm --filter @pseudoanon/server bundle"
+    "bundle:server": "pnpm build && pnpm --filter @pseudoanon/server bundle",
+    "dist:desktop": "pnpm bundle:server && pnpm --filter @pseudoanon/desktop dist"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

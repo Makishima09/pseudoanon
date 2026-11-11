@@ -1,0 +1,72 @@
+# El instalador de Windows: NSIS en un clic, por usuario (en
+# %LOCALAPPDATA%\Programs\pseudoanon, sin pedir administrador), en español, con
+# accesos en el escritorio y en el menú Inicio y su desinstalador.
+#
+# Se hace con `pnpm dist:desktop` desde la raíz: compila, empaqueta el servidor
+# en un solo archivo y deja `release/pseudoanon-setup-<versión>.exe`.
+# Sin firmar (los pilotos van así): Windows avisará al abrirlo la primera vez.
+
+appId: solutions.miguelbrito.pseudoanon
+productName: pseudoanon
+copyright: pseudoanon
+# El nombre del paquete («@pseudoanon/desktop») no sirve para archivos ni carpetas.
+extraMetadata:
+  name: pseudoanon
+
+directories:
+  output: release
+  buildResources: build
+
+# Dentro del asar, solo la aplicación compilada (sin tests ni mapas).
+files:
+  - dist/**/*.js
+  - "!dist/**/*.test.js"
+  - package.json
+
+# Fuera del asar: el servidor en un solo archivo con su interfaz, su modelo y
+# su WASM (lo carga otro proceso con su propio Node), y el icono del reloj.
+extraResources:
+  - from: ../server/standalone
+    to: server
+  - from: build/icon.ico
+    to: icon.ico
+
+asar: true
+# No hay dependencias en tiempo de ejecución: nada que recompilar.
+npmRebuild: false
+
+# Endurecimiento del ejecutable: no se puede usar como un Node cualquiera ni
+# cargar código de fuera del asar.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: build/icon.ico
+  # Sin firma de código por ahora: sin certificado (CSC_LINK) no se firma, pero
+  # sí se ponen el icono y los datos del ejecutable.
+
+nsis:
+  oneClick: true
+  perMachine: false
+  installerLanguages:
+    - es_ES
+  # Español de España (3082).
+  language: "3082"
+  multiLanguageInstaller: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: pseudoanon
+  uninstallDisplayName: pseudoanon
+  runAfterFinish: true
+  # Desinstalar no borra los datos (ajustes, clientes, registro de envíos).
+  deleteAppDataOnUninstall: false
+  artifactName: pseudoanon-setup-${version}.${ext}
