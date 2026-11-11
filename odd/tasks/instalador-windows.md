@@ -74,7 +74,7 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   aparte, la ventana en la dirección local, el icono junto al reloj (Abrir /
   Salir), cerrar la ventana no lo para, una sola instancia, arranque oculto con
   un argumento, datos en `%APPDATA%\pseudoanon`.
-- [ ] I3. Instalador NSIS por usuario, en español, con icono, accesos en el
+- [x] I3. Instalador NSIS por usuario, en español, con icono, accesos en el
   escritorio y en el menú Inicio, desinstalador y «abrir al terminar».
   Prueba: la carpeta desempaquetada arranca y responde.
 - [ ] I4. Arranque al iniciar sesión (oculto), activado de inicio, con un
@@ -142,7 +142,27 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   del portapapeles de Windows). Con el puerto ocupado sale el aviso
   «pseudoanon no puede arrancar» con el puerto. `%APPDATA%\pseudoanon` no se
   creó. Commit `2d3b509`.
+- 11/11/2026, I3 (escritor delegado): `apps/desktop/electron-builder.yml`
+  (electron-builder 26.18): NSIS de un clic, `perMachine: false`, solo
+  `es_ES`, accesos en el escritorio y el menú Inicio, desinstalador, abrir al
+  terminar, `deleteAppDataOnUninstall: false`, icono `build/icon.ico`. El
+  servidor (`standalone/`) y el icono del reloj van en `extraResources`, fuera
+  del asar. Fusibles: sin `runAsNode`, sin `NODE_OPTIONS` ni `--inspect`, solo
+  el asar y con su integridad comprobada. Sin firma (no hay certificado; la
+  versión instalada no admite `win.sign`). Problema encontrado: NSIS no abría
+  una plantilla de electron-builder porque la ruta de pnpm pasaba de 260
+  caracteres (278); `.npmrc` con `virtual-store-dir-max-length=60` lo
+  arregla (sin cambios en el lockfile). Las descargas de electron-builder no
+  dieron problemas de enlaces simbólicos. `pnpm dist:desktop` deja
+  `apps/desktop/release/pseudoanon-setup-0.1.0.exe` (125.643.309 bytes). No se
+  ha ejecutado el instalador. Humo de `release/win-unpacked/pseudoanon.exe
+  --oculto` en 4393 con datos temporales: `GET /` 200 y vista previa tapada;
+  una segunda instancia enseña la ventana; por el protocolo de depuración, lo
+  mismo que en I2 (sin Node, navegación y `window.open` bloqueados, permisos
+  denegados, nada hacia fuera y el portapapeles con html y texto). Procesos
+  parados; ni rastro en `HKCU\...\Run` ni en `%APPDATA%`. `pnpm build` en
+  verde; `pnpm test` 480 tests en 37 ficheros. Commit `66e66ec`.
 
 ## Siguiente paso
 
-I3.
+I4.
