@@ -1,0 +1,103 @@
+# Instalador de Windows para pseudoanon
+
+## Objetivo
+
+Que pseudoanon se instale en un ordenador de la oficina como cualquier programa
+(«pseudoanon-setup.exe», doble clic), se abra en su propia ventana, arranque
+solo al iniciar sesión y guarde la clave de Anthropic cifrada.
+
+## Problema
+
+Hoy pseudoanon necesita Node instalado y un comando en una terminal. Un cliente
+no puede usarlo así, ni dejarlo en marcha sin que alguien lo arranque.
+
+## Por qué así
+
+- Modelo: Clonify Studio (Electron + electron-builder NSIS, por usuario, sin
+  administrador, iconos, arranque al iniciar sesión, actualizaciones desde un
+  repositorio público de descargas). Electron ya lleva Node 22 y pseudoanon no
+  tiene módulos nativos.
+- Decisiones del dueño (10–11/11/2026): ventana propia (no el navegador); solo
+  software por ahora, instalado en cada ordenador. La futura cajita será este
+  mismo programa en un miniordenador con inicio de sesión automático.
+- La clave cifrada con la protección de datos de Windows (DPAPI): un archivo de
+  datos copiado a otro equipo no sirve.
+
+## Alcance
+
+- Dentro: el servidor empaquetado, la aplicación de escritorio (ventana, icono
+  junto al reloj, una sola instancia, arranque oculto), el instalador NSIS en
+  español por usuario, el interruptor de arranque en Ajustes y la clave cifrada.
+- Fuera por ahora: la firma de código (los pilotos van sin firmar), la
+  publicación de actualizaciones (hace falta crear un repositorio público:
+  decisión del dueño), el servicio de Windows y la cajita.
+
+## Restricciones
+
+- Fallar cerrado. La única salida a la IA sigue siendo el guard.
+- Solo datos ficticios en pruebas y ejemplos. Ninguna llamada real a Anthropic
+  en las pruebas.
+- No abrir `.env`, `data/`, `reports/`, `export/` ni `exportacion.json`. El
+  programa instalado empieza con sus datos vacíos en `%APPDATA%\pseudoanon`; no
+  se migra `data/` sin que el dueño lo pida.
+- No parar ni reiniciar la instancia del dueño en 127.0.0.1:4317. Las pruebas
+  usan otro puerto (`PSEUDOANON_PORT`) y una carpeta de datos temporal
+  (`PSEUDOANON_DATA_DIR`).
+- No instalar el programa en el equipo del dueño durante las pruebas: se prueba
+  la carpeta desempaquetada; la instalación la prueba el dueño.
+- Ventana segura: aislamiento de contexto, sin Node en la página, navegación
+  limitada al propio servidor, enlaces externos al navegador.
+- Commits convencionales en español, sin atribución a IA. Comentarios y
+  documentos en español; identificadores en inglés.
+- Nunca llamarlo anonimización.
+
+## TDD
+
+Tests primero en la lógica (paquetes, servidor y lo que se pueda separar de
+Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
+
+## Ruta y entrega
+
+- Ruta: un escritor delegado (varias piezas no triviales). El padre revisa,
+  hace una comprobación puntual y actualiza la copia en Engram.
+- Previsión: unas 1.000 líneas. Rama `feat/instalador-windows`, un commit (o
+  más) por tarea, subida al remoto. Se une a `main` cuando el dueño haya
+  instalado y probado el programa.
+
+## Tareas
+
+- [ ] I1. Servidor en un solo archivo: empaquetar `apps/server` con sus paquetes
+  para que arranque sin `node_modules`, con los modelos y el WASM del detector
+  de nombres resueltos desde una carpeta de recursos. Prueba: arranca desde una
+  carpeta temporal, fuera del repositorio, con datos temporales.
+- [ ] I2. Aplicación de escritorio (`apps/desktop`): el servidor en un proceso
+  aparte, la ventana en la dirección local, el icono junto al reloj (Abrir /
+  Salir), cerrar la ventana no lo para, una sola instancia, arranque oculto con
+  un argumento, datos en `%APPDATA%\pseudoanon`.
+- [ ] I3. Instalador NSIS por usuario, en español, con icono, accesos en el
+  escritorio y en el menú Inicio, desinstalador y «abrir al terminar».
+  Prueba: la carpeta desempaquetada arranca y responde.
+- [ ] I4. Arranque al iniciar sesión (oculto), activado de inicio, con un
+  interruptor en Ajustes que solo sale en la aplicación de escritorio.
+- [ ] I5. Clave de Anthropic cifrada con DPAPI en la aplicación de escritorio.
+  Si no se puede descifrar (otro equipo), se trata como sin clave y se pide de
+  nuevo; una clave antigua en claro se cifra al cargarla.
+- [ ] I6. (Pendiente del dueño) Actualizaciones automáticas desde un
+  repositorio público de descargas.
+
+## Criterios de aceptación
+
+- `pnpm build` y `pnpm test` en verde.
+- Sale `pseudoanon-setup-<versión>.exe`. La carpeta desempaquetada arranca con
+  datos temporales y la página responde con 200 en el puerto de prueba.
+- Ninguna petición de la ventana sale fuera del servidor local.
+- La clave guardada por la aplicación de escritorio no está en claro en el
+  archivo de ajustes.
+
+## Progreso
+
+(vacío)
+
+## Siguiente paso
+
+I1.
