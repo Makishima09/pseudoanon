@@ -23,3 +23,6 @@ dist/
 .playwright-mcp/
 .vite/
 coverage/
+
+# El servidor en un solo archivo y el instalador: se generan.
+/apps/server/standalone/

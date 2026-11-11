@@ -134,6 +134,12 @@ Variables opcionales:
 | `PSEUDOANON_PORT` | Otro puerto | `4317` |
 | `PSEUDOANON_DATA_DIR` | Otra carpeta de datos | `data/` en la raíz |
 | `PSEUDOANON_NO_OPEN=1` | No abrir el navegador (la cajita) | se abre |
+| `PSEUDOANON_RESOURCES_DIR` | Carpeta con la interfaz, el modelo y el WASM del detector | la del repositorio |
+
+`pnpm bundle:server` compila y deja el servidor en un solo archivo en
+`apps/server/standalone/` (`server.mjs` y su carpeta `resources/`): arranca con
+`node server.mjs` sin `node_modules` ni el repositorio. Ahí
+`PSEUDOANON_DATA_DIR` es obligatoria. Es lo que lleva el instalador.
 
 Para la cajita (un mini servidor para toda la oficina), ver
 [docs/cajita.md](docs/cajita.md).

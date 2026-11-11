@@ -1,8 +1,8 @@
 import { hostname, networkInterfaces } from "node:os";
-import { fileURLToPath } from "node:url";
 import { createGuard, createRampartEdgeDetector, entitiesFromClients } from "@pseudoanon/guard";
 import { createApi } from "./api.js";
 import { createHttpServer, type Server } from "./http-server.js";
+import { resolveLayout } from "./layout.js";
 import { appUrl } from "./local-url.js";
 import { openBrowser } from "./open-browser.js";
 import { loadOrCreateCertificate, type TlsMaterial } from "./tls.js";
@@ -14,12 +14,17 @@ import { createStore, type NetworkMode } from "./store.js";
  * Ajustes (con código de acceso) y se aplica al reiniciar.
  *
  * Variables opcionales: `PSEUDOANON_PORT` (por defecto 4317),
- * `PSEUDOANON_DATA_DIR` (por defecto `data/` en la raíz del repositorio) y
+ * `PSEUDOANON_DATA_DIR` (por defecto `data/` en la raíz del repositorio; en el
+ * servidor de un solo archivo es obligatoria), `PSEUDOANON_RESOURCES_DIR` (la
+ * carpeta con la interfaz, el modelo y el WASM; ver `layout.ts`) y
  * `PSEUDOANON_NO_OPEN=1` para no abrir el navegador (la cajita).
  */
 
 const DEFAULT_PORT = 4317;
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
+/** Lo define esbuild al hacer el servidor de un solo archivo (`scripts/bundle.mjs`). */
+declare const __PSEUDOANON_BUNDLE__: boolean | undefined;
+const BUNDLED = typeof __PSEUDOANON_BUNDLE__ !== "undefined" && __PSEUDOANON_BUNDLE__ === true;
 
 /** Los host con los que se puede llegar a este servidor; cualquier otro es otra web (DNS rebinding). */
 const allowedHostsFor = (mode: NetworkMode, port: number): Set<string> => {
@@ -47,7 +52,8 @@ const listen = (server: Server, port: number, host: string): Promise<void> =>
   });
 
 const main = async (): Promise<void> => {
-  const dataDir = process.env["PSEUDOANON_DATA_DIR"] ?? `${repoRoot}data`;
+  const layout = resolveLayout({ env: process.env, moduleUrl: import.meta.url, bundled: BUNDLED });
+  const dataDir = layout.dataDir;
   const port = Number(process.env["PSEUDOANON_PORT"] ?? DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PSEUDOANON_PORT no es un puerto válido.");
 
@@ -57,7 +63,8 @@ const main = async (): Promise<void> => {
   const mode: NetworkMode = settings.networkMode === "lan" && settings.accessCode !== null ? "lan" : "local";
   if (settings.networkMode === "lan" && mode === "local") console.warn("Modo red pedido sin código de acceso: se queda en este equipo.");
 
-  const detector = createRampartEdgeDetector();
+  // Desde la carpeta de recursos, el mismo modelo con su huella comprobada.
+  const detector = createRampartEdgeDetector(layout.detector === undefined ? {} : { ...layout.detector, pinned: true });
   const guard = createGuard({ knownEntities: () => entitiesFromClients(store.clients()), detector });
   // Cada vez que se pregunta: si cambia la dirección del equipo en la red, sigue valiendo.
   const allowedHosts = () => allowedHostsFor(mode, port);
@@ -78,7 +85,7 @@ const main = async (): Promise<void> => {
   });
   const server = createHttpServer({
     api,
-    staticDir: `${repoRoot}apps/web/dist`,
+    staticDir: layout.staticDir,
     allowedHosts,
     ...(tls === undefined ? {} : { tls: { key: tls.key, cert: tls.cert } }),
   });

@@ -169,8 +169,11 @@ const readConfig = (raw: string): Config => {
 
 type Classifier = (text: string) => Promise<RawSpan[]>;
 
+/** Los dos archivos de ONNX Runtime que carga en Node: el código que arranca el WASM y el propio WASM. */
+const ORT_WASM_FILES = { mjs: "ort-wasm-simd-threaded.mjs", wasm: "ort-wasm-simd-threaded.wasm" } as const;
+
 /** Carga el modelo de una carpeta local (nunca de internet) y devuelve con qué analizar un texto. */
-async function loadClassifier(modelDir: URL, pinned: boolean): Promise<Classifier> {
+async function loadClassifier(modelDir: URL, pinned: boolean, wasmDir: URL | undefined): Promise<Classifier> {
   const [model, vocabText, configText] = await Promise.all([
     readFile(new URL("onnx/model_q4.onnx", modelDir)),
     readFile(new URL("vocab.txt", modelDir), "utf8"),
@@ -192,6 +195,9 @@ async function loadClassifier(modelDir: URL, pinned: boolean): Promise<Classifie
   if (cls === undefined || sep === undefined || !vocab.has("[UNK]")) throw new Error("unexpected vocabulary");
   // Un hilo y sin workers: no hacen falta para un modelo tan pequeño y así no hay procesos aparte.
   ort.env.wasm.numThreads = 1;
+  // Fuera del repositorio no hay node_modules: los archivos de ONNX Runtime van en su propia carpeta.
+  if (wasmDir !== undefined)
+    ort.env.wasm.wasmPaths = { mjs: new URL(ORT_WASM_FILES.mjs, wasmDir).href, wasm: new URL(ORT_WASM_FILES.wasm, wasmDir).href };
   const session = await ort.InferenceSession.create(model);
   const labels = config.labels;
   const content = config.maxTokens - 2;
@@ -253,6 +259,18 @@ export interface RampartEdgeOptions {
    * comprobada.
    */
   modelDir?: URL;
+  /**
+   * Si se comprueba la huella del modelo. Por defecto, solo con el modelo del
+   * paquete; una copia del mismo modelo en otra carpeta (la de recursos del
+   * instalador) la pide con `true`.
+   */
+  pinned?: boolean;
+  /**
+   * La carpeta con `ort-wasm-simd-threaded.mjs` y `.wasm` de ONNX Runtime,
+   * para cuando no hay `node_modules`. Sin ella, los del paquete
+   * `onnxruntime-web`. Afecta a todo el proceso: ONNX Runtime se inicia una vez.
+   */
+  wasmDir?: URL;
 }
 
 /**
@@ -262,7 +280,7 @@ export interface RampartEdgeOptions {
  */
 export function createRampartEdgeDetector(options: RampartEdgeOptions = {}): NameDetector {
   const modelDir = options.modelDir ?? DEFAULT_MODEL_DIR;
-  const pinned = options.modelDir === undefined;
+  const pinned = options.pinned ?? options.modelDir === undefined;
   let loading: Promise<Classifier> | undefined;
   // Las inferencias van de una en una: la sesión de ONNX Runtime no admite dos a la vez.
   let queue: Promise<unknown> = Promise.resolve();
@@ -274,7 +292,7 @@ export function createRampartEdgeDetector(options: RampartEdgeOptions = {}): Nam
 
   const classifier = (): Promise<Classifier> => {
     if (loading === undefined) {
-      loading = loadClassifier(modelDir, pinned).catch(() => {
+      loading = loadClassifier(modelDir, pinned, options.wasmDir).catch(() => {
         loading = undefined;
         throw new NameDetectorError("model_unavailable");
       });
