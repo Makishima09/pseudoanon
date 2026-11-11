@@ -24,7 +24,12 @@ import { describe, expect, it } from "vitest";
  * - la dirección local (`http://127.0.0.1:…`) se escribe en un único sitio,
  *   `local-url.ts`;
  * - la interfaz habla con su propio servidor: solo `apps/web/src/api.ts`
- *   usa `fetch`, y nunca con una dirección completa.
+ *   usa `fetch`, y nunca con una dirección completa;
+ * - la aplicación de escritorio arranca el servidor en un proceso de Electron
+ *   (`utilityProcess`): solo `apps/desktop/src/server-process.ts`; y abre la
+ *   ventana en la dirección que le da el servidor y los enlaces de fuera en
+ *   el navegador (`loadURL`, `openExternal`): solo `apps/desktop/src/main.ts`.
+ *   La red de Electron (`net`), en ningún sitio.
  */
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -33,6 +38,8 @@ const HTTP_SERVER = "apps/server/src/http-server.ts";
 const OPEN_BROWSER = "apps/server/src/open-browser.ts";
 const LOCAL_URL = "apps/server/src/local-url.ts";
 const WEB_API = "apps/web/src/api.ts";
+const DESKTOP_MAIN = "apps/desktop/src/main.ts";
+const DESKTOP_SERVER = "apps/desktop/src/server-process.ts";
 
 /**
  * Formas de abrir una conexión: `fetch` (también `globalThis["fetch"]` o en
@@ -49,6 +56,12 @@ const HTTP_IMPORT = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'`](?:node:)?ht
 const HTTP_ALLOWED_NAMES: ReadonlySet<string> = new Set(["createServer", "IncomingMessage", "ServerResponse", "Server", "ServerOptions"]);
 const URL_LITERAL = /\bhttps?:\/\//i;
 const CHILD_PROCESS = /["'`](?:node:)?child_process["'`]/;
+/** Los procesos de Electron. */
+const ELECTRON_PROCESS = /\butilityProcess\b/;
+/** Lo de Electron que carga direcciones o abre otras aplicaciones. */
+const ELECTRON_OPEN = /\b(?:loadURL|downloadURL|openExternal|openPath)\b/;
+/** La red de Electron: `net` traído de "electron" o `net.request`. */
+const ELECTRON_NET = /\bnet\b[^;]*["'`]electron["'`]|require\(\s*["'`]electron["'`]\s*\)\s*\.\s*net\b|\bnet\s*\.\s*request\b/;
 
 /** Un paquete de Anthropic (`@anthropic-ai/sdk`, `@anthropic-ai/bedrock-sdk`, …) con valor. */
 const ANTHROPIC_MODULE = String.raw`["'\x60]@anthropic-ai\/[^"'\x60]*["'\x60]`;
@@ -119,6 +132,9 @@ const RULES: readonly Rule[] = [
     allowed: (f) => insideGuard(f) || f === LOCAL_URL,
   },
   { name: "lanza procesos", test: (code) => CHILD_PROCESS.test(code), allowed: (f) => f === OPEN_BROWSER },
+  { name: "lanza procesos de Electron", test: (code) => ELECTRON_PROCESS.test(code), allowed: (f) => f === DESKTOP_SERVER },
+  { name: "abre direcciones u otras aplicaciones con Electron", test: (code) => ELECTRON_OPEN.test(code), allowed: (f) => f === DESKTOP_MAIN },
+  { name: "usa la red de Electron", test: (code) => ELECTRON_NET.test(code), allowed: () => false },
 ];
 
 /** Los comentarios no conectan con nada: el código se mira sin ellos. */
@@ -159,7 +175,7 @@ describe("un único punto de salida hacia la IA", () => {
     expect(files).toContain("packages/pseudonymizer/src/pseudonymizer.ts");
     expect(files).toContain("packages/name-detector/src/rampart-edge.ts");
     // Y las excepciones existen: si se mueven, la regla dejaría de vigilar el sitio correcto.
-    for (const file of [HTTP_SERVER, OPEN_BROWSER, LOCAL_URL, WEB_API, "apps/web/src/App.tsx"]) expect(files).toContain(file);
+    for (const file of [HTTP_SERVER, OPEN_BROWSER, LOCAL_URL, WEB_API, "apps/web/src/App.tsx", DESKTOP_MAIN, DESKTOP_SERVER]) expect(files).toContain(file);
   });
 
   it("el comprobador reconoce las formas de saltarse el punto único", () => {
@@ -192,6 +208,12 @@ describe("un único punto de salida hacia la IA", () => {
       '// una línea de comentario\nconst url = `https://otro.example/${id}`;',
       'import { spawn } from "node:child_process";',
       'const { fork } = require("child_process");',
+      'import { utilityProcess } from "electron";\nutilityProcess.fork("x.mjs");',
+      'win.loadURL(url);',
+      'void shell.openExternal(url);',
+      'import { app, net } from "electron";',
+      'const { net } = require("electron");',
+      'const request = require("electron").net.request(url);',
     ]) {
       expect(violations(outside, code), code).not.toEqual([]);
     }
@@ -242,6 +264,15 @@ describe("un único punto de salida hacia la IA", () => {
     // «sec-fetch-site» es una cabecera, no una llamada.
     expect(violations("apps/server/src/auth.ts", 'const site = headers["sec-fetch-site"];')).toEqual([]);
     expect(violations(LOCAL_URL, "export const localUrl = (port: number) => `http://127.0.0.1:${port}/`;")).toEqual([]);
+    expect(violations(DESKTOP_SERVER, 'const child = utilityProcess.fork(entry, [], { env });')).toEqual([]);
+    expect(violations(DESKTOP_MAIN, "void win.loadURL(url);\nvoid shell.openExternal(link);")).toEqual([]);
+    // En la aplicación de escritorio, lo de siempre sigue prohibido.
+    expect(violations(DESKTOP_MAIN, 'import { app, net } from "electron";')).not.toEqual([]);
+    expect(violations(DESKTOP_MAIN, 'utilityProcess.fork("otro.mjs");')).not.toEqual([]);
+    expect(violations(DESKTOP_SERVER, "void win.loadURL(url);")).not.toEqual([]);
+    expect(violations(DESKTOP_MAIN, 'await fetch("/api/preview");')).not.toEqual([]);
+    // Las variables con «net» dentro no son la red de Electron.
+    expect(violations("apps/server/src/main.ts", "for (const net of list) hosts.add(net.address);")).toEqual([]);
   });
 
   it("fuera del guardián nadie tiene el SDK ni se conecta a ningún sitio", () => {

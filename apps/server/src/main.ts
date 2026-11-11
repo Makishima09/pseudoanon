@@ -1,6 +1,7 @@
 import { hostname, networkInterfaces } from "node:os";
 import { createGuard, createRampartEdgeDetector, entitiesFromClients } from "@pseudoanon/guard";
 import { createApi } from "./api.js";
+import { processDesktopBridge } from "./desktop-bridge.js";
 import { createHttpServer, type Server } from "./http-server.js";
 import { resolveLayout } from "./layout.js";
 import { appUrl } from "./local-url.js";
@@ -21,6 +22,8 @@ import { createStore, type NetworkMode } from "./store.js";
  */
 
 const DEFAULT_PORT = 4317;
+/** Dentro de la aplicación de escritorio, el canal con ella; con `node`, no hace nada. */
+const desktop = processDesktopBridge();
 
 /** Lo define esbuild al hacer el servidor de un solo archivo (`scripts/bundle.mjs`). */
 declare const __PSEUDOANON_BUNDLE__: boolean | undefined;
@@ -96,6 +99,7 @@ const main = async (): Promise<void> => {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
       console.error(`El puerto ${port} ya está en uso. ¿Está pseudoanon abierto en otra ventana? Usa PSEUDOANON_PORT para elegir otro.`);
+      desktop.notify({ type: "failed", reason: "port_in_use", port });
       process.exitCode = 1;
       return;
     }
@@ -109,7 +113,8 @@ const main = async (): Promise<void> => {
     console.log(`En la red de la oficina (con código de acceso): ${lan.map((h) => appUrl(h.split(":")[0] ?? "", port, true)).join("  ")}`);
     console.log(`Huella SHA-256 del certificado (compruébala en el navegador): ${tls?.fingerprint256 ?? ""}`);
   }
-  console.log("Para cerrarlo, pulsa Ctrl+C en esta ventana.");
+  if (!desktop.active) console.log("Para cerrarlo, pulsa Ctrl+C en esta ventana.");
+  desktop.notify({ type: "ready", url, tlsFingerprint: tls?.fingerprint256 ?? null });
 
   // El modelo de nombres se carga ya, para que la primera vista previa no espere.
   void detector.detect("Hola.").catch(() => console.warn("No se ha podido cargar el detector de nombres: no saldrá nada hasta que cargue."));
@@ -121,9 +126,12 @@ const main = async (): Promise<void> => {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  // La aplicación de escritorio, al salir, pide parar así: las escrituras a medias terminan.
+  desktop.onStop(stop);
 };
 
 main().catch((error: unknown) => {
   console.error("pseudoanon no ha podido arrancar:", error instanceof Error ? error.message : error);
+  desktop.notify({ type: "failed", reason: "start_failed" });
   process.exitCode = 1;
 });

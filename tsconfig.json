@@ -6,6 +6,7 @@
     { "path": "packages/pseudonymizer" },
     { "path": "packages/name-detector" },
     { "path": "packages/guard" },
-    { "path": "apps/server" }
+    { "path": "apps/server" },
+    { "path": "apps/desktop" }
   ]
 }
