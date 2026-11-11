@@ -70,7 +70,7 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   para que arranque sin `node_modules`, con los modelos y el WASM del detector
   de nombres resueltos desde una carpeta de recursos. Prueba: arranca desde una
   carpeta temporal, fuera del repositorio, con datos temporales.
-- [ ] I2. Aplicación de escritorio (`apps/desktop`): el servidor en un proceso
+- [x] I2. Aplicación de escritorio (`apps/desktop`): el servidor en un proceso
   aparte, la ventana en la dirección local, el icono junto al reloj (Abrir /
   Salir), cerrar la ventana no lo para, una sola instancia, arranque oculto con
   un argumento, datos en `%APPDATA%\pseudoanon`.
@@ -113,7 +113,36 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
   temporal, `node server.mjs` en 4392 con datos temporales: `GET /` 200 y la
   vista previa de «Leocadio Ficticio Prado» sale como `{{PERSON_1}}`; proceso
   parado. Commit `466ec2f`.
+- 11/11/2026, I2 (escritor delegado): `apps/desktop` (Electron 45.3, el
+  último estable; el 38 de Clonify ya no recibe parches de seguridad). El
+  servidor corre en un `utilityProcess` y habla con la aplicación por
+  `process.parentPort` (`desktop-bridge.ts`): «en marcha» con su dirección,
+  «puerto ocupado» o «no arranca», y «para» al salir. Sin respuesta en un
+  minuto o si se para después, aviso en español y se cierra; lo que escribe el
+  servidor queda en `pseudoanon.log` de la carpeta de datos. Ventana
+  «pseudoanon» sin menú, `contextIsolation`, sin Node, `sandbox`; solo navega
+  y pide (`webRequest`) a su propio servidor; `setWindowOpenHandler` manda los
+  enlaces http(s) al navegador y deniega lo demás; permisos: solo
+  `clipboard-sanitized-write` desde la propia aplicación. En modo red se acepta
+  solo el certificado propio, por su huella. Icono junto al reloj (Abrir
+  pseudoanon / Salir), cerrar esconde, una sola instancia, `--oculto`. Con
+  `PSEUDOANON_DATA_DIR` toda la carpeta de la aplicación (también la de
+  Chromium) va ahí. El test de punto único vigila `utilityProcess` (solo
+  `server-process.ts`), `loadURL`/`openExternal` (solo `main.ts`) y la red de
+  Electron (en ningún sitio). Icono `build/icon.ico` (16–256 px) hecho del
+  favicon con `scripts/icons.mjs`, sin dependencias. RED: los tres tests de
+  escritorio y `desktop-bridge.test.ts` sin módulo. GREEN: `pnpm build` en
+  verde; `pnpm test` 480 tests en 37 ficheros. Comprobado en desarrollo
+  (`electron .`, puerto 4394, datos temporales): con `--oculto`, `GET /` 200 y
+  vista previa tapada; una segunda instancia sale y enseña la ventana de la
+  primera («pseudoanon»); por el protocolo de depuración: sin `require` ni
+  `process` en la página, `window.open` y la navegación a un archivo
+  bloqueadas, ubicación y cámara denegadas, una petición a otra web
+  bloqueada y `navigator.clipboard.write` con html y texto funciona (leído
+  del portapapeles de Windows). Con el puerto ocupado sale el aviso
+  «pseudoanon no puede arrancar» con el puerto. `%APPDATA%\pseudoanon` no se
+  creó. Commit `2d3b509`.
 
 ## Siguiente paso
 
-I2.
+I3.
