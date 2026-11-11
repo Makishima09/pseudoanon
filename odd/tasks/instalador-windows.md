@@ -66,7 +66,7 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
 
 ## Tareas
 
-- [ ] I1. Servidor en un solo archivo: empaquetar `apps/server` con sus paquetes
+- [x] I1. Servidor en un solo archivo: empaquetar `apps/server` con sus paquetes
   para que arranque sin `node_modules`, con los modelos y el WASM del detector
   de nombres resueltos desde una carpeta de recursos. Prueba: arranca desde una
   carpeta temporal, fuera del repositorio, con datos temporales.
@@ -96,8 +96,24 @@ Electron). Runner: vitest. Fuente: `odd/tasks/producto-pseudoanon.md`.
 
 ## Progreso
 
-(vacío)
+- 11/11/2026: rama `feat/instalador-windows` en un worktree aparte
+  (`../pseudoanon-instalador`), para no tocar la instancia del dueño. Plan en
+  `76ae2a8`.
+- 11/11/2026, I1 (escritor delegado): `pnpm bundle:server` compila y empaqueta
+  con esbuild `dist/main.js` en `apps/server/standalone/server.mjs` (4,7 MB,
+  ESM, sin `node_modules`), con `resources/web`, `resources/models/rampart-edge`
+  y `resources/ort` (el `.mjs` y el `.wasm` de ONNX Runtime). `layout.ts` decide
+  las rutas: en el repositorio, igual que antes; en el archivo único, la
+  carpeta `resources` de al lado o `PSEUDOANON_RESOURCES_DIR`, y
+  `PSEUDOANON_DATA_DIR` obligatoria (sin ella no arranca). El detector admite
+  `wasmDir` y `pinned`: la copia del modelo en recursos se carga con su huella
+  comprobada. RED: `layout.test.ts` sin módulo; la copia con un byte cambiado
+  se cargaba y un `wasmDir` inexistente se ignoraba. GREEN: `pnpm build` en
+  verde; `pnpm test` 454 tests en 33 ficheros. Humo: copia en una carpeta
+  temporal, `node server.mjs` en 4392 con datos temporales: `GET /` 200 y la
+  vista previa de «Leocadio Ficticio Prado» sale como `{{PERSON_1}}`; proceso
+  parado. Commit `466ec2f`.
 
 ## Siguiente paso
 
-I1.
+I2.
