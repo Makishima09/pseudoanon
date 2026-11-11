@@ -20,6 +20,15 @@ describe("createDesktopBridge", () => {
     expect(bridge.active).toBe(false);
     expect(() => bridge.notify({ type: "ready", url: "x", tlsFingerprint: null })).not.toThrow();
     expect(() => bridge.onStop(() => undefined)).not.toThrow();
+    expect(bridge.secretCodec()).toBeNull();
+  });
+
+  it("dentro, cifra por el mismo canal, siempre con el mismo códec", () => {
+    const { port } = fakePort();
+    const bridge = createDesktopBridge(port);
+    const codec = bridge.secretCodec();
+    expect(codec?.encrypts).toBe(true);
+    expect(bridge.secretCodec()).toBe(codec);
   });
 
   it("avisa a la aplicación de que está en marcha o de por qué no arranca", () => {

@@ -62,6 +62,10 @@ export interface PublicSettings {
   networkMode: "local" | "lan";
   hasApiKey: boolean;
   apiKeyHint: string | null;
+  /** Si la clave se guarda cifrada con la protección de Windows (aplicación de escritorio). */
+  apiKeyProtected?: boolean;
+  /** Si hay una clave guardada que no se puede leer en este equipo (datos copiados de otro). */
+  apiKeyUnreadable?: boolean;
   hasAccessCode: boolean;
   restartRequired?: boolean;
   /** Huella SHA-256 del certificado, si se sirve por HTTPS (modo red). */

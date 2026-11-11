@@ -163,7 +163,11 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
       <Section
         id="ai-title"
         title="Conexión con la IA"
-        description="La clave de Anthropic y el modelo. Se guardan solo en este equipo, en la carpeta «data» de pseudoanon."
+        description={
+          settings.apiKeyProtected === true
+            ? "La clave de Anthropic y el modelo. Se guardan solo en este equipo; la clave, cifrada con la protección de Windows."
+            : "La clave de Anthropic y el modelo. Se guardan solo en este equipo, en la carpeta «data» de pseudoanon."
+        }
       >
         <form className="form" onSubmit={submitAi} noValidate>
           <div className="field">
@@ -172,7 +176,11 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
             </label>
             <p className="status-line">
               <span className={`dot dot--${settings.hasApiKey ? "ok" : "warn"}`} aria-hidden="true" />
-              {settings.hasApiKey ? `Configurada (termina en ${settings.apiKeyHint ?? "…"})` : "Sin configurar: puedes ver lo que sale, pero no enviarlo."}
+              {settings.hasApiKey
+                ? `Configurada (termina en ${settings.apiKeyHint ?? "…"})`
+                : settings.apiKeyUnreadable === true
+                  ? "La clave guardada no se puede leer en este equipo (¿se copiaron los datos de otro ordenador?). Escríbela otra vez para poder enviar."
+                  : "Sin configurar: puedes ver lo que sale, pero no enviarlo."}
             </p>
             <input
               id="api-key"

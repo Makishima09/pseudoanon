@@ -6,8 +6,10 @@
  *
  * Los mensajes son pocos y sin datos de nadie: si arrancó (y en qué
  * dirección), por qué no pudo arrancar y la orden de parar. La aplicación los
- * comprueba por su lado (`apps/desktop/src/server-messages.ts`).
+ * comprueba por su lado (`apps/desktop/src/server-messages.ts`). Además, por
+ * el mismo canal se pide cifrar y descifrar la clave (`secret-codec.ts`).
  */
+import { brokerCodec, type SecretCodec } from "./secret-codec.js";
 
 export type ServerEvent =
   | { type: "ready"; url: string; tlsFingerprint: string | null }
@@ -26,20 +28,30 @@ export interface DesktopBridge {
   notify(event: ServerEvent): void;
   /** Lo que hay que hacer cuando la aplicación pide parar (al salir). */
   onStop(stop: () => void): void;
+  /** Con quién cifrar la clave: el proceso principal. Fuera de la aplicación, nadie (`null`). */
+  secretCodec(): SecretCodec | null;
 }
 
 const isStop = (data: unknown): boolean =>
   typeof data === "object" && data !== null && (data as { type?: unknown }).type === "stop";
 
-export const createDesktopBridge = (port: ParentPort | undefined): DesktopBridge => ({
-  active: port !== undefined,
-  notify: (event) => port?.postMessage(event),
-  onStop: (stop) => {
-    port?.on("message", (event) => {
-      if (isStop(event.data)) stop();
-    });
-  },
-});
+export const createDesktopBridge = (port: ParentPort | undefined): DesktopBridge => {
+  let codec: SecretCodec | undefined;
+  return {
+    active: port !== undefined,
+    notify: (event) => port?.postMessage(event),
+    onStop: (stop) => {
+      port?.on("message", (event) => {
+        if (isStop(event.data)) stop();
+      });
+    },
+    secretCodec: () => {
+      if (port === undefined) return null;
+      codec ??= brokerCodec(port);
+      return codec;
+    },
+  };
+};
 
 /** El de este proceso: con canal dentro de Electron, sin él con `node`. */
 export const processDesktopBridge = (): DesktopBridge =>

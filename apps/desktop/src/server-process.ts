@@ -45,6 +45,8 @@ export interface StartOptions {
   env: Record<string, string>;
   /** Lo que escribe el servidor en la consola (sin textos de nadie): para saber por qué no arrancó. */
   logPath: string;
+  /** Las peticiones del servidor al proceso principal (cifrar la clave): la respuesta, o `null` si no es una petición. */
+  onRequest?: (data: unknown) => object | null;
 }
 
 export const startServer = (options: StartOptions): Promise<RunningServer> =>
@@ -83,6 +85,11 @@ export const startServer = (options: StartOptions): Promise<RunningServer> =>
       });
 
     child.on("message", (data: unknown) => {
+      const reply = options.onRequest?.(data) ?? null;
+      if (reply !== null) {
+        child.postMessage(reply);
+        return;
+      }
       const message = parseServerMessage(data);
       if (message === null) return;
       if (message.type === "failed") {

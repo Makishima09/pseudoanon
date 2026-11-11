@@ -1,6 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, session, shell, Tray, type IpcMainInvokeEvent } from "electron";
 import {
   applyDefaultOnce,
   defaultFlag,
@@ -13,6 +13,7 @@ import {
   type LoginItem,
 } from "./autostart.js";
 import { dataDirOverride, serverEntry, serverEnv, startsHidden } from "./launch.js";
+import { handleSecretRequest, type Crypto } from "./secret-broker.js";
 import { failureText, type StartFailure } from "./server-messages.js";
 import { ServerStartError, startServer, type RunningServer } from "./server-process.js";
 import { allowsPermission, allowsRequest, externalLink, isAppPage, isTrustedSender } from "./window-policy.js";
@@ -31,6 +32,9 @@ import { allowsPermission, allowsRequest, externalLink, isAppPage, isTrustedSend
  *
  * Instalada, se abre sola al iniciar sesión (oculta) salvo que se desactive
  * en Ajustes; `PSEUDOANON_NO_AUTOSTART=1` no lo toca (ver `autostart.ts`).
+ *
+ * La clave de Anthropic la cifra este proceso para el servidor con la
+ * protección de datos de Windows (`secret-broker.ts`).
  */
 
 const APP_ID = "solutions.miguelbrito.pseudoanon";
@@ -165,6 +169,13 @@ const lockDown = (): void => {
   });
 };
 
+/** La protección de datos de Windows (DPAPI), a través de Electron. */
+const windowsCrypto: Crypto = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plain) => safeStorage.encryptString(plain),
+  decrypt: (data) => safeStorage.decryptString(data),
+};
+
 /** El arranque de Windows de verdad (la entrada `Run` del usuario). */
 const systemLoginItem = (): LoginItem => ({
   get: () => app.getLoginItemSettings({ args: [...LOGIN_ARGS] }).executableWillLaunchAtLogin,
@@ -210,12 +221,21 @@ const start = async (): Promise<void> => {
   app.setAppUserModelId(APP_ID);
   Menu.setApplicationMenu(null);
   lockDown();
+  // La protección de Windows guarda su llave en «Local State», que Chromium escribe unos segundos
+  // después de crearla. Se crea ya al arrancar: si la clave se guardara justo antes de un apagón,
+  // con la llave aún sin escribir, al volver no se podría leer.
+  try {
+    if (windowsCrypto.available()) windowsCrypto.encrypt("pseudoanon");
+  } catch {
+    // Sin cifrado disponible: el servidor no guardará la clave y lo dirá en Ajustes.
+  }
   const userData = app.getPath("userData");
   try {
     server = await startServer({
       entry: serverEntry({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: app.getAppPath() }),
       env: serverEnv(process.env, userData),
       logPath: join(userData, "pseudoanon.log"),
+      onRequest: (data) => handleSecretRequest(data, windowsCrypto),
     });
   } catch (error) {
     giveUp(error instanceof ServerStartError ? error.failure : { reason: "start_failed" });
@@ -240,7 +260,9 @@ const start = async (): Promise<void> => {
 };
 
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  // Ya hay una abierta (que enseña su ventana). Se sale sin más: un cierre normal
+  // reescribiría «Local State» y podría pisar la llave de la que ya está abierta.
+  app.exit(0);
 } else {
   app.on("second-instance", showWindow);
   // Cerrar la ventana no es salir: sigue el icono junto al reloj.

@@ -159,6 +159,11 @@ accesos en el escritorio y en el menú Inicio, y se desinstala desde
 - Sus datos van en `%APPDATA%\pseudoanon` (ajustes, clientes, registro de
   envíos y `pseudoanon.log`). Empieza vacía: no usa la carpeta `data/` del
   repositorio. Desinstalar no borra los datos.
+- La clave de Anthropic se guarda cifrada con la protección de datos de
+  Windows (`apiKeyEncrypted` en `settings.json`): solo se lee en ese equipo y
+  con ese usuario. Una clave antigua en claro se cifra al arrancar. Si no se
+  puede leer (datos copiados de otro equipo), cuenta como «sin clave»: no se
+  envía nada y Ajustes pide escribirla otra vez.
 - Usa el puerto 4317, como `pnpm start`: si hay uno en marcha, avisa de que
   el puerto está ocupado. Para probarla a la vez, `PSEUDOANON_PORT` y
   `PSEUDOANON_DATA_DIR` (con ella, toda la carpeta de la aplicación va ahí).

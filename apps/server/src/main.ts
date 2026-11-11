@@ -4,6 +4,7 @@ import { createApi } from "./api.js";
 import { processDesktopBridge } from "./desktop-bridge.js";
 import { createHttpServer, type Server } from "./http-server.js";
 import { resolveLayout } from "./layout.js";
+import { plainCodec } from "./secret-codec.js";
 import { appUrl } from "./local-url.js";
 import { openBrowser } from "./open-browser.js";
 import { loadOrCreateCertificate, type TlsMaterial } from "./tls.js";
@@ -60,7 +61,8 @@ const main = async (): Promise<void> => {
   const port = Number(process.env["PSEUDOANON_PORT"] ?? DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PSEUDOANON_PORT no es un puerto válido.");
 
-  const store = await createStore(dataDir);
+  // En la aplicación de escritorio, la clave se guarda cifrada (la cifra el proceso principal).
+  const store = await createStore(dataDir, { codec: desktop.secretCodec() ?? plainCodec });
   const settings = store.settings();
   // Sin código de acceso no se abre a la red, aunque los ajustes lo pidan.
   const mode: NetworkMode = settings.networkMode === "lan" && settings.accessCode !== null ? "lan" : "local";

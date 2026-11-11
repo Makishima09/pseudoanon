@@ -3,12 +3,18 @@ import { appendFile, mkdir, open, readFile, rename, writeFile } from "node:fs/pr
 import { join } from "node:path";
 import type { ClientRecord } from "@pseudoanon/guard";
 import type { StoredAccessCode } from "./auth.js";
+import { plainCodec, type SecretCodec } from "./secret-codec.js";
 
 /*
  * Todo lo que la aplicación guarda, en una carpeta local (`data/`, fuera de
  * git): los ajustes con la clave de Anthropic, el registro de clientes y el
  * registro de envíos. El registro de envíos solo lleva lo que salió, ya
  * tapado: nunca el original ni la respuesta restaurada.
+ *
+ * En la aplicación de escritorio la clave va cifrada (`apiKeyEncrypted`, ver
+ * `secret-codec.ts`): nunca se escribe en claro, una antigua en claro se cifra
+ * al cargarla y una que no se puede descifrar (archivo de otro equipo) cuenta
+ * como «sin clave» hasta que se escriba otra.
  */
 
 /** El modelo por defecto: el primero del desplegable de Ajustes (`MODEL_OPTIONS` en apps/web). */
@@ -59,8 +65,21 @@ export type StoredLogEntry = {
   finishedAt?: string;
 };
 
+/** Cómo está la clave: si se guarda cifrada y si la guardada no se ha podido descifrar. */
+export interface ApiKeyState {
+  protected: boolean;
+  unreadable: boolean;
+}
+
+export interface StoreOptions {
+  /** Cómo se guarda la clave. Por defecto, en claro (con `node`). */
+  codec?: SecretCodec;
+}
+
 export interface Store {
   settings(): Settings;
+  apiKeyState(): ApiKeyState;
+  /** Si hay que cifrar la clave y no se puede, falla (`SecretCodecError`) sin escribir nada. */
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
   /** Los clientes. Devuelve el mismo array mientras no cambie el registro. */
   clients(): readonly StoredClient[];
@@ -129,6 +148,19 @@ const parseClients = (raw: unknown): StoredClient[] =>
     ];
   });
 
+/** La clave cifrada del archivo, si la hay. */
+const encryptedKeyOf = (raw: unknown): string | null => {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = (raw as Record<string, unknown>)["apiKeyEncrypted"];
+  return typeof value === "string" && value !== "" ? value : null;
+};
+
+/** Lo que va al archivo: con la clave cifrada, nunca la clave en claro. */
+const settingsFile = (s: Settings, cipher: string | null): Record<string, unknown> => {
+  const { apiKey, ...rest } = s;
+  return cipher === null ? { ...rest, apiKey } : { ...rest, apiKeyEncrypted: cipher };
+};
+
 const identity = (c: ClientRecord): string => `${c.name.trim().toLowerCase()}\u0000${(c.taxId ?? "").replace(/[\s.-]/g, "").toUpperCase()}`;
 
 /** Lo más que se lee del final del registro de envíos para enseñarlo. */
@@ -178,13 +210,37 @@ export const readTailLines = async (
   }
 };
 
-export const createStore = async (dir: string): Promise<Store> => {
+export const createStore = async (dir: string, options: StoreOptions = {}): Promise<Store> => {
   await mkdir(dir, { recursive: true });
+  const codec = options.codec ?? plainCodec;
   const settingsPath = join(dir, "settings.json");
   const clientsPath = join(dir, "clients.json");
   const logPath = join(dir, "send-log.jsonl");
 
-  let settings = parseSettings(await readJson(settingsPath));
+  const rawSettings = await readJson(settingsPath);
+  let settings = parseSettings(rawSettings);
+  // La clave tal como está en el archivo, cifrada: así no se vuelve a cifrar en cada cambio de ajustes.
+  let storedCipher = encryptedKeyOf(rawSettings);
+  let unreadable = false;
+  if (storedCipher !== null) {
+    try {
+      const key = await codec.decrypt(storedCipher);
+      settings = { ...settings, apiKey: key === "" ? null : key };
+    } catch {
+      // De otro equipo, o sin cifrado disponible: sin clave. Lo cifrado se queda hasta que se escriba otra.
+      settings = { ...settings, apiKey: null };
+      unreadable = true;
+    }
+  } else if (settings.apiKey !== null && codec.encrypts) {
+    // Una clave de antes, en claro: se cifra y se reescribe el archivo.
+    try {
+      const cipher = await codec.encrypt(settings.apiKey);
+      await writeJson(settingsPath, settingsFile(settings, cipher));
+      storedCipher = cipher;
+    } catch {
+      console.warn("No se ha podido cifrar la clave de Anthropic guardada: se volverá a intentar al arrancar.");
+    }
+  }
   let clients: readonly StoredClient[] = Object.freeze(parseClients(await readJson(clientsPath)));
 
   // Las escrituras van de una en una, en orden: dos importaciones a la vez no se pisan.
@@ -207,11 +263,23 @@ export const createStore = async (dir: string): Promise<Store> => {
   return {
     settings: () => ({ ...settings }),
 
+    apiKeyState: () => ({ protected: codec.encrypts, unreadable }),
+
     updateSettings: (patch) =>
       serial(async () => {
         const next = { ...settings, ...patch };
-        await writeJson(settingsPath, next);
+        let cipher = storedCipher;
+        if (patch.apiKey !== undefined) {
+          // Una clave nueva (o ninguna): lo que hubiera cifrado ya no vale.
+          cipher = next.apiKey !== null && codec.encrypts ? await codec.encrypt(next.apiKey) : null;
+        } else if (next.apiKey !== null && codec.encrypts && cipher === null) {
+          // Nunca en claro: si quedó sin cifrar (falló al cargar), se cifra ahora o no se guarda.
+          cipher = await codec.encrypt(next.apiKey);
+        }
+        await writeJson(settingsPath, settingsFile(next, cipher));
         settings = next;
+        storedCipher = cipher;
+        if (patch.apiKey !== undefined) unreadable = false;
         return { ...settings };
       }),
 

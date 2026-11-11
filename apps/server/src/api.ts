@@ -13,7 +13,8 @@ import {
 import { clientsFromCsv, CsvError } from "./csv.js";
 import { extractText as defaultExtract, ExtractError, type DocumentKind } from "./extract.js";
 import { normalizeText } from "./normalize.js";
-import type { NetworkMode, Settings, Store } from "./store.js";
+import { SecretCodecError } from "./secret-codec.js";
+import type { ApiKeyState, NetworkMode, Settings, Store } from "./store.js";
 
 /*
  * La API local. No sabe nada de HTTP: recibe la petición ya leída y devuelve
@@ -130,14 +131,23 @@ const parseJson = (body: Buffer): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-/** Los ajustes que se enseñan. El final de la clave, solo en la propia cajita: a otro equipo de la red, solo si hay clave. */
-const publicSettings = (s: Settings, local: boolean) => ({
+/**
+ * Los ajustes que se enseñan. El final de la clave, solo en la propia cajita:
+ * a otro equipo de la red, solo si hay clave. Y si va cifrada (aplicación de
+ * escritorio) o si la guardada no se puede leer en este equipo.
+ */
+const publicSettings = (s: Settings, key: ApiKeyState, local: boolean) => ({
   model: s.model,
   networkMode: s.networkMode,
   hasApiKey: s.apiKey !== null,
   apiKeyHint: s.apiKey === null || !local ? null : s.apiKey.slice(-4),
+  apiKeyProtected: key.protected,
+  apiKeyUnreadable: key.unreadable,
   hasAccessCode: s.accessCode !== null,
 });
+
+const KEY_UNREADABLE =
+  "No se ha enviado nada. La clave de Anthropic guardada no se puede leer en este equipo (¿se copiaron los datos de otro ordenador?): escríbela otra vez en Ajustes.";
 
 const SETTINGS_KEYS: ReadonlySet<string> = new Set(["apiKey", "model", "networkMode", "accessCode", "generateAccessCode"]);
 
@@ -208,6 +218,11 @@ export const createApi = (options: ApiOptions): Api => {
     // Solo sale lo que se ha visto: sin la vista previa no hay envío.
     if (typeof input["expectedPrompt"] !== "string")
       throw new BadRequest("No se ha enviado nada: falta la vista previa. Pulsa «Ver lo que sale» y revisa lo que sale antes de enviar.");
+    // Una clave que no se puede descifrar no es una clave: no sale nada y se dice por qué.
+    if (store.apiKeyState().unreadable) {
+      await store.appendLog({ status: "blocked", reason: "key_unreadable" }).catch(() => undefined);
+      return fail(400, "key_unreadable", KEY_UNREADABLE);
+    }
     const settings = store.settings();
     // Se apunta lo que va a salir antes de que salga: si no se puede apuntar, no sale.
     let logId: string | undefined;
@@ -270,11 +285,18 @@ export const createApi = (options: ApiOptions): Api => {
         throw new BadRequest("Para abrir la aplicación a la red de la oficina, pon antes un código de acceso.");
       patch.networkMode = mode;
     }
-    const next = await store.updateSettings(patch);
+    let next: Settings;
+    try {
+      next = await store.updateSettings(patch);
+    } catch (error) {
+      if (error instanceof SecretCodecError)
+        return fail(503, "key_not_saved", "No se ha podido cifrar la clave con la protección de Windows, así que no se ha guardado. Inténtalo otra vez.");
+      throw error;
+    }
     // Con otro código, nadie sigue dentro con el viejo. Desde la propia cajita, la interfaz pide otra sesión sola.
     if (patch.accessCode !== undefined) sessions.clear();
     return ok({
-      ...publicSettings(next, isLoopback(req.remoteAddress)),
+      ...publicSettings(next, store.apiKeyState(), isLoopback(req.remoteAddress)),
       restartRequired: next.networkMode !== options.network.mode,
       ...(generatedAccessCode === undefined ? {} : { generatedAccessCode }),
     });
@@ -348,7 +370,8 @@ export const createApi = (options: ApiOptions): Api => {
     {
       pattern: /^\/api\/settings$/,
       methods: {
-        GET: async (req) => ok({ ...publicSettings(store.settings(), isLoopback(req.remoteAddress)), tlsFingerprint: options.network.tlsFingerprint ?? null }),
+        GET: async (req) =>
+          ok({ ...publicSettings(store.settings(), store.apiKeyState(), isLoopback(req.remoteAddress)), tlsFingerprint: options.network.tlsFingerprint ?? null }),
         PUT: updateSettings,
       },
     },

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SecretCodecError, type SecretCodec } from "./secret-codec.js";
 import { createStore, DEFAULT_MODEL, readTailLines } from "./store.js";
 
 const dirs: string[] = [];
@@ -128,5 +129,124 @@ describe("registro de envíos: se lee el final, no el fichero entero (P10-8c)", 
     expect(tail.lines).toEqual(all.slice(-7));
     const everything = await readTailLines(join(dir, "send-log.jsonl"), 10_000, { chunkSize: 13 });
     expect(everything.lines).toEqual(all);
+  });
+});
+
+/*
+ * La clave cifrada (aplicación de escritorio). Un códec de mentira hace de
+ * proceso principal: «cifra» dando la vuelta al texto y pasándolo a base64.
+ */
+const fakeCodec = (options: { failDecrypt?: boolean; failEncrypt?: boolean } = {}): SecretCodec & { calls: string[] } => {
+  const calls: string[] = [];
+  return {
+    calls,
+    encrypts: true,
+    encrypt: async (plain) => {
+      calls.push("encrypt");
+      if (options.failEncrypt === true) throw new SecretCodecError();
+      return `cifrado:${Buffer.from([...plain].reverse().join(""), "utf8").toString("base64")}`;
+    },
+    decrypt: async (cipher) => {
+      calls.push("decrypt");
+      if (options.failDecrypt === true || !cipher.startsWith("cifrado:")) throw new SecretCodecError();
+      return [...Buffer.from(cipher.slice("cifrado:".length), "base64").toString("utf8")].reverse().join("");
+    },
+  };
+};
+
+const KEY = "sk-ant-ficticia-0000000000";
+const settingsFile = (dir: string) => readFileSync(join(dir, "settings.json"), "utf8");
+
+describe("store con la clave cifrada", () => {
+  it("la guarda cifrada, nunca en claro, y la vuelve a leer", async () => {
+    const dir = tempDir();
+    const store = await createStore(dir, { codec: fakeCodec() });
+    await store.updateSettings({ apiKey: KEY });
+    const raw = settingsFile(dir);
+    expect(raw).not.toContain(KEY);
+    expect(JSON.parse(raw)).not.toHaveProperty("apiKey");
+    expect(JSON.parse(raw).apiKeyEncrypted).toMatch(/^cifrado:/);
+    const again = await createStore(dir, { codec: fakeCodec() });
+    expect(again.settings().apiKey).toBe(KEY);
+    expect(again.apiKeyState()).toEqual({ protected: true, unreadable: false });
+  });
+
+  it("cambiar otro ajuste no vuelve a cifrar la clave ni la deja en claro", async () => {
+    const dir = tempDir();
+    const codec = fakeCodec();
+    const store = await createStore(dir, { codec });
+    await store.updateSettings({ apiKey: KEY });
+    await store.updateSettings({ model: "claude-sonnet-5-5" });
+    expect(codec.calls).toEqual(["encrypt"]);
+    expect(settingsFile(dir)).not.toContain(KEY);
+    expect(store.settings()).toMatchObject({ apiKey: KEY, model: "claude-sonnet-5-5" });
+  });
+
+  it("una clave antigua en claro se cifra al cargarla y se reescribe el archivo", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ apiKey: KEY, model: "claude-opus-5" }));
+    const store = await createStore(dir, { codec: fakeCodec() });
+    expect(store.settings()).toMatchObject({ apiKey: KEY, model: "claude-opus-5" });
+    const raw = settingsFile(dir);
+    expect(raw).not.toContain(KEY);
+    expect(JSON.parse(raw)).toMatchObject({ model: "claude-opus-5", apiKeyEncrypted: expect.stringMatching(/^cifrado:/) });
+  });
+
+  it("si no se puede descifrar (otro equipo): sin clave, avisa y no pierde lo guardado hasta que se escriba otra", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ apiKeyEncrypted: "cifrado-en-otro-equipo", model: "claude-opus-5" }));
+    const store = await createStore(dir, { codec: fakeCodec({ failDecrypt: true }) });
+    expect(store.settings().apiKey).toBeNull();
+    expect(store.apiKeyState()).toEqual({ protected: true, unreadable: true });
+    await store.updateSettings({ model: "claude-sonnet-5-5" });
+    expect(JSON.parse(settingsFile(dir))).toMatchObject({ apiKeyEncrypted: "cifrado-en-otro-equipo", model: "claude-sonnet-5-5" });
+    expect(store.apiKeyState().unreadable).toBe(true);
+  });
+
+  it("escribir otra clave o borrarla quita el aviso", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ apiKeyEncrypted: "cifrado-en-otro-equipo" }));
+    const store = await createStore(dir, { codec: fakeCodec() });
+    expect(store.apiKeyState().unreadable).toBe(true);
+    await store.updateSettings({ apiKey: KEY });
+    expect(store.apiKeyState().unreadable).toBe(false);
+    expect(store.settings().apiKey).toBe(KEY);
+
+    const other = tempDir();
+    writeFileSync(join(other, "settings.json"), JSON.stringify({ apiKeyEncrypted: "cifrado-en-otro-equipo" }));
+    const cleared = await createStore(other, { codec: fakeCodec() });
+    await cleared.updateSettings({ apiKey: null });
+    expect(cleared.apiKeyState().unreadable).toBe(false);
+    expect(JSON.parse(settingsFile(other))).not.toHaveProperty("apiKeyEncrypted");
+  });
+
+  it("si no se puede cifrar, no se guarda nada en claro: falla y se queda como estaba", async () => {
+    const dir = tempDir();
+    const store = await createStore(dir, { codec: fakeCodec({ failEncrypt: true }) });
+    await expect(store.updateSettings({ apiKey: KEY })).rejects.toBeInstanceOf(SecretCodecError);
+    expect(store.settings().apiKey).toBeNull();
+    let raw = "";
+    try {
+      raw = settingsFile(dir);
+    } catch {
+      raw = "";
+    }
+    expect(raw).not.toContain(KEY);
+  });
+
+  it("sin cifrado (con node), una clave cifrada en otro sitio no se usa como si fuera la clave", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ apiKeyEncrypted: "cifrado:abc" }));
+    const store = await createStore(dir);
+    expect(store.settings().apiKey).toBeNull();
+    expect(store.apiKeyState()).toEqual({ protected: false, unreadable: true });
+  });
+
+  it("sin cifrado, todo como siempre: la clave en el archivo", async () => {
+    const dir = tempDir();
+    const store = await createStore(dir);
+    await store.updateSettings({ apiKey: KEY });
+    expect(JSON.parse(settingsFile(dir)).apiKey).toBe(KEY);
+    expect(store.apiKeyState()).toEqual({ protected: false, unreadable: false });
   });
 });

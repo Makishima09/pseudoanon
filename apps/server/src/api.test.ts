@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGuard, entitiesFromClients, GuardError, type Guard, type MessageParams, type MessagesClient } from "@pseudoanon/guard";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApi, type ApiRequest } from "./api.js";
+import { SecretCodecError, type SecretCodec } from "./secret-codec.js";
 import { createStore, type Store } from "./store.js";
 
 // Todo ficticio: clientes, NIF (control válido), correos y teléfonos.
@@ -15,10 +16,13 @@ afterEach(() => {
 
 const TEXT = "Ana Ruiz Inventada (NIF 00000000T) pide la nómina; su correo es ana@correo-ficticio.es. Importe: 1.250,00 €.";
 
-const setup = async (options: { mode?: "local" | "lan"; reply?: (prompt: string) => string; failModel?: boolean } = {}) => {
+const setup = async (
+  options: { mode?: "local" | "lan"; reply?: (prompt: string) => string; failModel?: boolean; codec?: SecretCodec; settingsFile?: unknown } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), "pseudoanon-api-"));
   dirs.push(dir);
-  const store: Store = await createStore(dir);
+  if (options.settingsFile !== undefined) writeFileSync(join(dir, "settings.json"), JSON.stringify(options.settingsFile));
+  const store: Store = await createStore(dir, options.codec === undefined ? {} : { codec: options.codec });
   const sent: MessageParams[] = [];
   const createClient = (): MessagesClient => ({
     messages: {
@@ -543,5 +547,50 @@ describe("P10-8: comprobación previa, pista de la clave y mensajes de espera", 
     const later = await call("POST", "/api/session", { accessCode: "mal" }, {}, "192.168.1.33");
     expect(later.status).toBe(429);
     expect((later.body as { error: { message: string } }).error.message).toMatch(/minuto/);
+  });
+});
+
+describe("la clave cifrada de la aplicación de escritorio", () => {
+  const KEY = "sk-ant-ficticia-0000000000";
+  /** Un códec que no sabe descifrar nada: el archivo vino de otro equipo. */
+  const foreign: SecretCodec = {
+    encrypts: true,
+    encrypt: async (plain) => `cifrado:${Buffer.from(plain).toString("base64")}`,
+    decrypt: async () => {
+      throw new SecretCodecError();
+    },
+  };
+
+  it("los ajustes dicen si la clave va cifrada; con node, no", async () => {
+    expect((await (await setup()).authed("GET", "/api/settings")).body).toMatchObject({ apiKeyProtected: false, apiKeyUnreadable: false });
+    expect((await (await setup({ codec: foreign })).authed("GET", "/api/settings")).body).toMatchObject({ apiKeyProtected: true });
+  });
+
+  it("si la guardada no se puede leer: sin clave, lo dice y no envía nada", async () => {
+    const { authed, sent } = await setup({ codec: foreign, settingsFile: { apiKeyEncrypted: "cifrado-en-otro-equipo" } });
+    expect((await authed("GET", "/api/settings")).body).toMatchObject({ hasApiKey: false, apiKeyUnreadable: true, apiKeyHint: null });
+    const preview = (await authed("POST", "/api/preview", { text: TEXT, instruction: "Resume." })).body as { prompt: string };
+    const res = await authed("POST", "/api/send", { text: TEXT, instruction: "Resume.", expectedPrompt: preview.prompt });
+    expect(res.status).toBe(400);
+    expect((res.body as { error: { code: string; message: string } }).error).toMatchObject({ code: "key_unreadable" });
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/No se ha enviado nada.*otra vez/);
+    expect(sent).toEqual([]);
+    const log = (await authed("GET", "/api/log")).body as { entries: Record<string, unknown>[] };
+    expect(log.entries[0]).toMatchObject({ status: "blocked", reason: "key_unreadable" });
+  });
+
+  it("si no se puede cifrar, no se guarda la clave y lo dice en español", async () => {
+    const failing: SecretCodec = { ...foreign, encrypt: async () => Promise.reject(new SecretCodecError()) };
+    const { authed, dir } = await setup({ codec: failing });
+    const res = await authed("PUT", "/api/settings", { apiKey: KEY });
+    expect(res.status).toBe(503);
+    expect((res.body as { error: { message: string } }).error.message).toMatch(/cifrar/);
+    let raw = "";
+    try {
+      raw = readFileSync(join(dir, "settings.json"), "utf8");
+    } catch {
+      raw = "";
+    }
+    expect(raw).not.toContain(KEY);
   });
 });
