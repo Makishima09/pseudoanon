@@ -46,3 +46,11 @@ const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set(["clipboard-sanitized-w
 
 export const allowsPermission = (permission: string, requestingOrigin: string, appOrigin: string): boolean =>
   ALLOWED_PERMISSIONS.has(permission) && parse(requestingOrigin)?.origin === appOrigin;
+
+/**
+ * Si un mensaje al proceso principal (los ajustes de la aplicación de
+ * escritorio) viene de la página principal de la propia aplicación. Sin
+ * servidor todavía, de nadie.
+ */
+export const isTrustedSender = (frame: { url: string; isMainFrame: boolean } | null, appOrigin: string | null): boolean =>
+  frame !== null && frame.isMainFrame && appOrigin !== null && isAppPage(frame.url, appOrigin);

@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiFailure } from "../api.js";
+import { desktopApi, type DesktopApi } from "../lib/desktop.js";
 import { MIN_ACCESS_CODE, modelOptions, validateAccessCode, validateApiKey, validateModel } from "../lib/settings.js";
 import type { PublicSettings } from "../types.js";
 import { Icon } from "./Icon.js";
@@ -29,8 +30,48 @@ const FieldError = ({ id, message }: { id: string; message: string | null }) =>
     </p>
   );
 
+/** Solo en la aplicación de escritorio: si se abre sola al iniciar sesión en Windows. */
+const StartupSection = ({ desktop }: { desktop: DesktopApi }) => {
+  const toast = useToast();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    desktop.getOpenAtLogin().then(setEnabled, () => setEnabled(false));
+  }, [desktop]);
+
+  const change = async (value: boolean) => {
+    setBusy(true);
+    try {
+      const now = await desktop.setOpenAtLogin(value);
+      setEnabled(now);
+      toast("success", now ? "pseudoanon se abrirá al iniciar sesión." : "pseudoanon ya no se abrirá al iniciar sesión.");
+    } catch {
+      toast("error", "No se ha podido cambiar el arranque.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section id="startup-title" title="Arranque" description="Para que pseudoanon esté listo nada más encender el ordenador.">
+      <div className="form">
+        <label className="choice">
+          <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === null || busy} onChange={(e) => void change(e.target.checked)} />
+          <span>
+            <strong>Abrir pseudoanon al iniciar sesión en Windows (en segundo plano)</strong>
+            <span className="field__help block">Se queda junto al reloj, sin ventana. Se abre desde ese icono o desde el acceso directo.</span>
+          </span>
+        </label>
+      </div>
+    </Section>
+  );
+};
+
 export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
   const toast = useToast();
+  // En el navegador no existe: la sección de arranque no sale.
+  const desktop = useMemo(() => desktopApi(), []);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
@@ -293,6 +334,8 @@ export const SettingsScreen = ({ onSaved, onAuthError }: Props) => {
           </div>
         </form>
       </Section>
+
+      {desktop !== null && <StartupSection desktop={desktop} />}
     </div>
   );
 };

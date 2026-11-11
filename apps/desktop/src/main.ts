@@ -1,10 +1,21 @@
 import { X509Certificate } from "node:crypto";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, nativeImage, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type IpcMainInvokeEvent } from "electron";
+import {
+  applyDefaultOnce,
+  defaultFlag,
+  LOGIN_ARGS,
+  LOGIN_ITEM_NAME,
+  memoryLoginItem,
+  OPEN_AT_LOGIN_CHANNELS,
+  usesSystemLoginItem,
+  type DefaultFlag,
+  type LoginItem,
+} from "./autostart.js";
 import { dataDirOverride, serverEntry, serverEnv, startsHidden } from "./launch.js";
 import { failureText, type StartFailure } from "./server-messages.js";
 import { ServerStartError, startServer, type RunningServer } from "./server-process.js";
-import { allowsPermission, allowsRequest, externalLink, isAppPage } from "./window-policy.js";
+import { allowsPermission, allowsRequest, externalLink, isAppPage, isTrustedSender } from "./window-policy.js";
 
 /*
  * pseudoanon en su propia ventana. El proceso principal arranca el servidor
@@ -17,6 +28,9 @@ import { allowsPermission, allowsRequest, externalLink, isAppPage } from "./wind
  *
  * Con `PSEUDOANON_DATA_DIR`, toda la carpeta de la aplicación va ahí (las
  * pruebas usan una temporal); sin ella, `%APPDATA%\pseudoanon`.
+ *
+ * Instalada, se abre sola al iniciar sesión (oculta) salvo que se desactive
+ * en Ajustes; `PSEUDOANON_NO_AUTOSTART=1` no lo toca (ver `autostart.ts`).
  */
 
 const APP_ID = "solutions.miguelbrito.pseudoanon";
@@ -151,6 +165,34 @@ const lockDown = (): void => {
   });
 };
 
+/** El arranque de Windows de verdad (la entrada `Run` del usuario). */
+const systemLoginItem = (): LoginItem => ({
+  get: () => app.getLoginItemSettings({ args: [...LOGIN_ARGS] }).executableWillLaunchAtLogin,
+  set: (openAtLogin) => app.setLoginItemSettings({ openAtLogin, args: [...LOGIN_ARGS], name: LOGIN_ITEM_NAME, enabled: true }),
+});
+
+/**
+ * El interruptor de Ajustes. Solo contesta a la página principal de la propia
+ * aplicación. Con `flag`, lo que se elija aquí deja sin efecto el valor por defecto.
+ */
+const exposeOpenAtLogin = (item: LoginItem, flag: DefaultFlag | null): void => {
+  const trusted = (event: IpcMainInvokeEvent): boolean => {
+    const frame = event.senderFrame;
+    return isTrustedSender(frame === null ? null : { url: frame.url, isMainFrame: frame.parent === null }, appOrigin());
+  };
+  ipcMain.handle(OPEN_AT_LOGIN_CHANNELS.get, (event) => {
+    if (!trusted(event)) throw new Error("forbidden");
+    return item.get();
+  });
+  ipcMain.handle(OPEN_AT_LOGIN_CHANNELS.set, (event, value: unknown) => {
+    if (!trusted(event) || typeof value !== "boolean") throw new Error("forbidden");
+    item.set(value);
+    // Lo ha elegido la persona: el valor por defecto ya no se aplica nunca.
+    flag?.markApplied();
+    return item.get();
+  });
+};
+
 const createTray = (): void => {
   tray = new Tray(nativeImage.createFromPath(iconPath()));
   tray.setToolTip("pseudoanon");
@@ -182,6 +224,17 @@ const start = async (): Promise<void> => {
   server.onUnexpectedExit(() => {
     if (!quitting) giveUp({ reason: "stopped" });
   });
+  const system = usesSystemLoginItem(app.isPackaged, process.env);
+  const loginItem = system ? systemLoginItem() : memoryLoginItem();
+  const flag = system ? defaultFlag(join(userData, "arranque.json")) : null;
+  if (flag !== null) {
+    try {
+      applyDefaultOnce(loginItem, flag);
+    } catch {
+      // Sin poder escribir la marca o el registro, sigue sin arranque automático; se puede activar en Ajustes.
+    }
+  }
+  exposeOpenAtLogin(loginItem, flag);
   createTray();
   if (wantsWindow) showWindow();
 };

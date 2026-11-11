@@ -152,6 +152,10 @@ accesos en el escritorio y en el menú Inicio, y se desinstala desde
 
 - La aplicación abre pseudoanon en su propia ventana y deja un icono junto al
   reloj (Abrir pseudoanon / Salir). Cerrar la ventana no la para.
+- Se abre sola al iniciar sesión en Windows, sin ventana (`--oculto`). Viene
+  activado la primera vez; se cambia en Ajustes > Arranque, que solo sale en
+  la aplicación. Al desinstalar se quita. `PSEUDOANON_NO_AUTOSTART=1` (pruebas)
+  no toca el arranque de Windows.
 - Sus datos van en `%APPDATA%\pseudoanon` (ajustes, clientes, registro de
   envíos y `pseudoanon.log`). Empieza vacía: no usa la carpeta `data/` del
   repositorio. Desinstalar no borra los datos.

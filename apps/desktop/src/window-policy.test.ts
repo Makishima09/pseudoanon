@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowsPermission, allowsRequest, externalLink, isAppPage } from "./window-policy.js";
+import { allowsPermission, allowsRequest, externalLink, isAppPage, isTrustedSender } from "./window-policy.js";
 
 const app = "http://127.0.0.1:4393";
 const other = "https://otra-web-ficticia.example";
@@ -61,5 +61,19 @@ describe("allowsPermission", () => {
   it("todo lo demás se deniega", () => {
     for (const permission of ["clipboard-read", "media", "geolocation", "notifications", "openExternal", "fullscreen", "unknown"])
       expect(allowsPermission(permission, app, app), permission).toBe(false);
+  });
+});
+
+describe("isTrustedSender", () => {
+  it("solo la página principal de la propia aplicación habla con el proceso principal", () => {
+    expect(isTrustedSender({ url: `${app}/`, isMainFrame: true }, app)).toBe(true);
+  });
+
+  it("ni un marco de dentro, ni otra web, ni sin marco, ni antes de que haya servidor", () => {
+    expect(isTrustedSender({ url: `${app}/`, isMainFrame: false }, app)).toBe(false);
+    expect(isTrustedSender({ url: `${other}/`, isMainFrame: true }, app)).toBe(false);
+    expect(isTrustedSender({ url: "file:///C:/x.html", isMainFrame: true }, app)).toBe(false);
+    expect(isTrustedSender(null, app)).toBe(false);
+    expect(isTrustedSender({ url: `${app}/`, isMainFrame: true }, null)).toBe(false);
   });
 });
